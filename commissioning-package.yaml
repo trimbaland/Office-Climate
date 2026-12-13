@@ -1,0 +1,10 @@
+# Optional Home Assistant package, for observing sensor reports.
+# Replace sensor.office_temperature with your actual sensor entity ID.
+# No heater-control automation is present.
+template:
+  - sensor:
+      - name: Office Temperature Last Report
+        unique_id: office_climate_temperature_last_report
+        device_class: timestamp
+        availability: "{{ states('sensor.office_temperature') not in ['unknown', 'unavailable'] }}"
+        state: "{{ states.sensor.office_temperature.last_reported.isoformat() if states.sensor.office_temperature is defined else none }}"
