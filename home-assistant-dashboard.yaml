@@ -1,0 +1,45 @@
+# Read-only commissioning dashboard. Replace example entity IDs with the real ones.
+# No command to switch the heater on is included.
+title: Office Climate
+views:
+  - title: Office
+    path: office
+    icon: mdi:thermometer
+    cards:
+      - type: markdown
+        content: |
+          ## Office Climate
+          **Commissioning mode** · live monitoring only.
+          Do not connect a portable heater for unattended use.
+      - type: gauge
+        entity: sensor.office_temperature
+        name: Room temperature
+        min: 5
+        max: 30
+        needle: true
+      - type: entities
+        title: Device status
+        entities:
+          - entity: sensor.office_temperature
+            name: Room temperature
+          - entity: sensor.office_humidity
+            name: Humidity
+          - type: simple-entity
+            entity: switch.office_plug
+            name: Plug status (read only)
+          - entity: sensor.office_temperature_last_report
+            name: Temperature last reported
+      - type: history-graph
+        title: Temperature history
+        hours_to_show: 24
+        entities:
+          - sensor.office_temperature
+      - type: markdown
+        content: |
+          **Proposed routine (not armed)**
+
+          Monday–Thursday · 08:30–17:30
+
+          Warm-up reminder 07:45 · target 19°C
+
+          The actual relay is not controlled by this dashboard.
