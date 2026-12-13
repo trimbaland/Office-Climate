@@ -11,3 +11,6 @@ The read-only check requires always-on Home Assistant with TP-Link Smart Home an
 
 ## v0.3 Jazzy
 Neon aqua, pink, gold and violet cards, color-coded simulated status and new launcher icon. Three home widgets: Pocket 2×2, Strip 4×1 and Dashboard 4×2. Tap any to open the app; all are cached demo snapshots, not live temperature readings or controls. Widget dimensions depend on your launcher. No new heater commands. Debug signatures may differ from v0.2; uninstall old preview if Android rejects the update (local settings/history will be lost).
+
+## v0.4
+Normal startup shows disconnected devices and no invented readings. Simulation is opt-in in Settings and resets each launch; test history is separate and ephemeral. Four bottom tabs, compact dashboard, root-level system bar/cutout/keyboard insets. Device checks are one-off read-only snapshots; no real heater commands or armed schedule. Widgets are cached status only. Debug signing may require uninstalling v0.3.

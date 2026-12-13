@@ -15,11 +15,11 @@ public class ClimateWidget extends AppWidgetProvider {
  }
  static void update(Context c,AppWidgetManager m,int[] ids,int layout){
   android.content.SharedPreferences p=c.getSharedPreferences("widget",0);
-  boolean ready=p.getLong("saved_at",0)>0;
+  boolean ready=p.getLong("saved_at",0)>0; String source=p.getString("source","offline");
   for(int id:ids){
    RemoteViews v=new RemoteViews(c.getPackageName(),layout);
    v.setTextViewText(R.id.widget_value,ready?p.getString("value","—"):"—");
-   v.setTextViewText(R.id.widget_detail,ready?"DEMO · "+p.getString("status","Off"):"DEMO · Open app");
+   v.setTextViewText(R.id.widget_detail,ready?("test".equals(source)?"Test · ":"read".equals(source)?"Snapshot · ":"")+p.getString("status","Not connected"):"Not connected");
    v.setTextViewText(R.id.widget_target,ready?"Target "+p.getString("target","—"):"Target —");
    if(layout==R.layout.widget_dashboard){
     v.setTextViewText(R.id.widget_mode,ready?p.getString("mode","Off"):"Open app");

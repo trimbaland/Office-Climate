@@ -11,13 +11,42 @@ import java.io.*;
 import java.nio.charset.StandardCharsets;
 public class MainActivity extends Activity {
  private WebView web;
- @Override public void onCreate(Bundle b){super.onCreate(b);web=new WebView(this);setContentView(web); if(android.os.Build.VERSION.SDK_INT>=35){web.setOnApplyWindowInsetsListener((v,i)->{android.graphics.Insets in=i.getInsets(android.view.WindowInsets.Type.systemBars());v.setPadding(in.left,in.top,in.right,in.bottom);return i;});} WebSettings s=web.getSettings();s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);s.setAllowFileAccess(false);s.setAllowContentAccess(false);s.setAllowFileAccessFromFileURLs(false);s.setAllowUniversalAccessFromFileURLs(false);s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);web.setWebViewClient(new WebViewClient(){@Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){return true;}});web.addJavascriptInterface(new Bridge(),"AndroidClimate");web.loadUrl("file:///android_asset/index.html"); }
+ @Override public void onCreate(Bundle b){
+  super.onCreate(b);
+  android.view.Window w=getWindow();
+  android.widget.FrameLayout root=new android.widget.FrameLayout(this);
+  root.setBackgroundColor(android.graphics.Color.rgb(24,19,41));
+  web=new WebView(this);web.setBackgroundColor(android.graphics.Color.rgb(24,19,41));
+  root.addView(web,new android.widget.FrameLayout.LayoutParams(-1,-1));
+  if(android.os.Build.VERSION.SDK_INT>=30){
+   w.setDecorFitsSystemWindows(false);
+   w.setStatusBarColor(android.graphics.Color.TRANSPARENT);
+   w.setNavigationBarColor(android.graphics.Color.TRANSPARENT);
+   w.setNavigationBarContrastEnforced(false);
+   root.setOnApplyWindowInsetsListener((v,i)->{
+    android.graphics.Insets bars=i.getInsets(android.view.WindowInsets.Type.systemBars()|android.view.WindowInsets.Type.displayCutout());
+    android.graphics.Insets ime=i.getInsets(android.view.WindowInsets.Type.ime());
+    v.setPadding(bars.left,bars.top,bars.right,Math.max(bars.bottom,ime.bottom));
+    return android.view.WindowInsets.CONSUMED;
+   });
+  }else{
+   w.setStatusBarColor(0xff181329);w.setNavigationBarColor(0xff181329);
+  }
+  setContentView(root);root.requestApplyInsets();
+  w.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+  WebSettings s=web.getSettings();s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);s.setAllowFileAccess(false);s.setAllowContentAccess(false);s.setAllowFileAccessFromFileURLs(false);s.setAllowUniversalAccessFromFileURLs(false);s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+  web.setWebViewClient(new WebViewClient(){@Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){return true;}});
+  web.addJavascriptInterface(new Bridge(),"AndroidClimate");
+  getSharedPreferences("widget",0).edit().clear().apply();ClimateWidget.refresh(this);
+  web.loadUrl("file:///android_asset/index.html");
+ }
  class Bridge {
-  @JavascriptInterface public void snapshot(String value){if(value==null||value.length()>512)return;try{JSONObject data=new JSONObject(value);android.content.SharedPreferences.Editor edit=getSharedPreferences("widget",0).edit();for(String key:new String[]{"value","status","target","mode","cost"}){String v=data.optString(key,"—");edit.putString(key,v.length()>30?v.substring(0,30):v);}edit.putLong("saved_at",System.currentTimeMillis()).apply();runOnUiThread(()->ClimateWidget.refresh(MainActivity.this));}catch(Exception ignored){}}
+  @JavascriptInterface public void snapshot(String value){if(value==null||value.length()>512)return;try{JSONObject data=new JSONObject(value);android.content.SharedPreferences.Editor edit=getSharedPreferences("widget",0).edit();for(String key:new String[]{"value","status","target","mode","cost","source"}){String v=data.optString(key,"—");edit.putString(key,v.length()>30?v.substring(0,30):v);}edit.putLong("saved_at",System.currentTimeMillis()).apply();runOnUiThread(()->ClimateWidget.refresh(MainActivity.this));}catch(Exception ignored){}}
   @JavascriptInterface public void connect(){runOnUiThread(()->connectionDialog());}
  }
  private EditText field(LinearLayout l,String hint,boolean secret){EditText e=new EditText(this);e.setHint(hint);e.setSingleLine(true);if(secret)e.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);l.addView(e);return e;}
- private void connectionDialog(){LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);l.setPadding(24,0,24,0);EditText url=field(l,"https://your-home-assistant-host",false), token=field(l,"Home Assistant access token",true), temp=field(l,"sensor.office_temperature",false), humidity=field(l,"sensor.office_humidity (optional)",false), plug=field(l,"switch.office_heater",false);new AlertDialog.Builder(this).setTitle("Read-only device check").setMessage("HTTPS with a trusted certificate required. Token stays in memory for this check only. No commands are sent.").setView(l).setNegativeButton("Cancel",null).setPositiveButton("Check",(d,w)->{String u=url.getText().toString().trim(),t=token.getText().toString().trim(),a=temp.getText().toString().trim(),h=humidity.getText().toString().trim(),p=plug.getText().toString().trim();new Thread(()->check(u,t,a,h,p)).start();}).show();}
+ private ScrollView scroll(LinearLayout l){ScrollView s=new ScrollView(this);s.addView(l);return s;}
+ private void connectionDialog(){LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);l.setPadding(24,0,24,0);EditText url=field(l,"https://your-home-assistant-host",false), token=field(l,"Home Assistant access token",true), temp=field(l,"sensor.office_temperature",false), humidity=field(l,"sensor.office_humidity (optional)",false), plug=field(l,"switch.office_heater",false);new AlertDialog.Builder(this).setTitle("Read-only device check").setMessage("HTTPS with a trusted certificate required. Token stays in memory for this check only. No commands are sent.").setView(scroll(l)).setNegativeButton("Cancel",null).setPositiveButton("Check",(d,w)->{String u=url.getText().toString().trim(),t=token.getText().toString().trim(),a=temp.getText().toString().trim(),h=humidity.getText().toString().trim(),p=plug.getText().toString().trim();new Thread(()->check(u,t,a,h,p)).start();}).show();}
  private JSONObject state(String base,String token,String entity) throws Exception {if(!entity.matches("[a-z_]+\\.[a-z0-9_]+"))throw new IOException("Invalid entity ID"); URL url=new URL(base+"/api/states/"+entity);HttpURLConnection c=(HttpURLConnection)url.openConnection();try{c.setInstanceFollowRedirects(false);c.setConnectTimeout(7000);c.setReadTimeout(7000);c.setRequestProperty("Authorization","Bearer "+token);c.setRequestProperty("Accept","application/json");if(c.getResponseCode()!=200)throw new IOException("Home Assistant returned HTTP "+c.getResponseCode());try(InputStream in=c.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){byte[] b=new byte[4096];int n;while((n=in.read(b))!=-1){out.write(b,0,n);if(out.size()>262144)throw new IOException("Response too large");}return new JSONObject(new String(out.toByteArray(),StandardCharsets.UTF_8));}}finally{c.disconnect();}}
  private void check(String base,String token,String temp,String humidity,String plug){JSONObject r=new JSONObject();try{URI u=new URI(base);if(!"https".equals(u.getScheme())||u.getHost()==null||u.getUserInfo()!=null||u.getQuery()!=null||u.getFragment()!=null||!(u.getPath().isEmpty()||u.getPath().equals("/"))||token.isEmpty())throw new IOException("Use a trusted HTTPS Home Assistant base URL and access token");base=base.replaceAll("/+$","");JSONObject t=state(base,token,temp),p=state(base,token,plug);r.put("temperature",t.getString("state"));r.put("unit",t.optJSONObject("attributes")==null?"":t.getJSONObject("attributes").optString("unit_of_measurement"));r.put("reported",t.optString("last_reported",t.optString("last_updated")));r.put("plug",p.getString("state"));if(!humidity.isEmpty())r.put("humidity",state(base,token,humidity).getString("state"));r.put("ok",true);}catch(Exception e){try{r.put("ok",false);r.put("error",e instanceof IOException?e.getMessage():"Connection or response invalid");}catch(Exception ignored){}}String json=r.toString();runOnUiThread(()->{if(!isFinishing()&&!isDestroyed())web.evaluateJavascript("window.onDeviceCheck("+json+")",null);});}
 }
