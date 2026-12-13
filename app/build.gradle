@@ -1,6 +1,2 @@
 plugins { id 'com.android.application' }
-android {
- namespace 'com.officeclimate'
- compileSdk 35
- defaultConfig { applicationId 'com.officeclimate'; minSdk 26; targetSdk 35; versionCode 2; versionName '0.2' }
-}
+android { namespace 'com.officeclimate'; compileSdk 35; defaultConfig { applicationId 'com.officeclimate'; minSdk 26; targetSdk 35; versionCode 3; versionName '0.3' } }
