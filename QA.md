@@ -1,0 +1,2 @@
+# QA
+Original v0.2 local engine tests: 13 passed. Original browser preview tested at 360x780. This GitHub import includes the same engine and tests, with equivalent UI source and a native lifecycle guard. CI verifies Android compilation, lint and signature if successful; native install, widget, real device connection and physical operation require testing. No live heater control.

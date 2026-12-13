@@ -1,0 +1,14 @@
+const test=require('node:test'),a=require('node:assert/strict'),E=require('../app/src/main/assets/engine.js');const c=E.clean(),s={mode:'auto',present:true,heat:false,online:true,age:0,temp:18,day:0,minute:510,elapsed:0,boostEnd:60};const d=(x={},y={})=>E.decide({...c,...y},{...s,...x});
+test('schedule starts at 07:45, ends exactly at 17:30, weekdays only',()=>{a.equal(d({minute:464}).heat,false);a.equal(d({minute:465}).heat,true);a.equal(d({minute:1049}).heat,true);a.equal(d({minute:1050}).heat,false);for(let day=4;day<7;day++)a.equal(d({day}).heat,false)});
+test('presence required and invalid schedules disabled',()=>{a.equal(d({present:false}).heat,false);a.equal(d({}, {end:400}).heat,false)});
+test('hysteresis exact thresholds',()=>{a.equal(d({temp:18.5}).heat,true);a.equal(d({temp:18.6}).heat,false);a.equal(d({temp:19.1,heat:true}).heat,true);a.equal(d({temp:19.2,heat:true}).heat,false)});
+test('boost expires exactly and does not resume schedule',()=>{const x={...s,mode:'boost',day:5};let r=E.advance(c,x,60);a.equal(r.used,60);a.equal(r.state.mode,'off');a.equal(r.state.heat,false);a.equal(E.advance(c,r.state,15).used,0)});
+test('boost across midnight disarms',()=>{let r=E.advance(c,{...s,mode:'boost',minute:1435},15);a.equal(r.used,5);a.equal(r.state.present,false)});
+test('sensor loss, stale, invalid readings fail off and clear presence',()=>{for(const x of [{online:false},{age:11},{temp:NaN},{temp:46}]){let r=d({...x,heat:true});a.equal(r.heat,false);a.equal(r.present,false)}});
+test('stale remains stale while advancing',()=>{a.equal(E.advance(c,{...s,age:11},15).state.fault,true)});
+test('holiday overrides boost and auto, economy reduces target',()=>{a.equal(d({mode:'boost'},{holiday:true}).heat,false);a.equal(d({}, {holiday:true}).heat,false);a.equal(d({temp:17.1},{eco:true}).heat,false);a.equal(d({temp:17},{eco:true}).heat,true)});
+test('adaptive lead bounded and learning rejects implausible samples',()=>{a.equal(E.lead({...c,adaptive:true,rate:.05},10),90);a.equal(E.lead({...c,adaptive:true,rate:.1},20),15);a.equal(E.learn(0,16,18,30,true),2/30);a.equal(E.learn(.05,16,18,30,false),.05)});
+test('cost and sanitization',()=>{a.deepEqual(E.cost(120,1000,25),{kwh:2,pounds:.5});a.equal(E.clean({target:99}).target,22);a.deepEqual(E.clean({days:[0,0,8,'2']}).days,[0]);a.equal(E.clean({watts:NaN}).watts,1000)});
+test('end of working day stops at exact minute and runtime is correct',()=>{let r=E.advance(c,{...s,minute:1045},15);a.equal(r.used,5);a.equal(r.state.heat,false);a.equal(r.state.present,false)});
+test('adaptive warm-up remains active once supervised and begun',()=>{let cfg={...c,adaptive:true,rate:.05};let x={...s,minute:450,temp:15};let r=E.decide(cfg,x);a.equal(r.heat,true);r=E.decide(cfg,{...x,...r,temp:19.3});a.equal(r.work,true);a.equal(r.present,true);a.equal(r.heat,false)});
+test('bad readings not added to history',()=>{a.equal(E.advance(c,{...s,online:false},15).history.length,0)});

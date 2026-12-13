@@ -1,1 +1,10 @@
-# Office-Climate
+# Office Climate 0.2
+Android commissioning preview only. It simulates the Monday–Thursday 08:30–17:30 heating schedule, supervised warm-up, 19°C setpoint, 17.5°C economy, 60-minute boost, holiday, virtual history and energy estimates. New sessions start off. No live switch commands, actual notifications or background thermostat control. The widget is a cached demo snapshot.
+
+## Build
+GitHub Actions > Office Climate Android. It runs 13 engine tests, Android lint, assembleDebug and verifies the signature, then publishes a ZIP artifact containing app-debug.apk. Debug keys may differ between runs; uninstall before updating if signatures mismatch. A local build requires Java 17, Gradle 8.9 and Android SDK 35.
+
+## Setup
+Follow the in-app Setup tab. Keep heater unplugged during commissioning; use a lamp. Pair Tapo P100 in Tapo and ZenithCove in Smart Life or Tuya Smart on 2.4 GHz Wi-Fi. Place sensor on an open shelf about 1.1–1.5 m above floor near seated area, away from heater airflow, direct sun, windows, exterior walls, doors and computer exhaust. Place heater on stable flat floor, at least 1 m from combustible materials or greater manual clearance. Use a suitable wall socket, no extension lead. Verify heater manufacturer explicitly permits external switching, actual wattage, independent safety cutoff, safe power recovery and independent plug auto-off. Portable heaters must not run unattended.
+
+The read-only check requires always-on Home Assistant with TP-Link Smart Home and Tuya integrations, trusted HTTPS URL, token and entity IDs. Token is not saved. No HA mobile app needed. It reads a single snapshot, not a validated fresh sensor measurement. Do not expose HA directly to the internet for this preview. Device reports, safety checks and physical operation have not been verified. 
