@@ -2,11 +2,12 @@
 const E=Engine,$=id=>document.getElementById(id),key='office-climate-v4';
 let stored={};try{stored=JSON.parse(localStorage.getItem(key)||'{}')||{}}catch{}
 let c=E.clean(stored.config),test=false,snapshot=null,history=[],used=0,testRate=0;
+const checks=['pairPlug','pairSensor','linkTapo','linkTuya','lampCheck','tempCheck','starterCheck'];let googleChecks={};for(const k of checks)googleChecks[k]=stored.googleChecks?.[k]===true;
 const initial=()=>({mode:'off',present:false,heat:false,boostEnd:0,elapsed:0,minute:540,day:0,temp:17.6,online:true,age:0});
 let s=initial();
 const fmt=n=>String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0');
 const mins=x=>{if(!/^\d\d:\d\d$/.test(x))return NaN;const [h,m]=x.split(':').map(Number);return h*60+m};
-function persist(){try{localStorage.setItem(key,JSON.stringify({config:c}))}catch{}}
+function persist(){try{localStorage.setItem(key,JSON.stringify({config:c,googleChecks}))}catch{}}
 function go(tab){for(const p of document.querySelectorAll('.tab'))p.hidden=p.id!==tab;for(const b of document.querySelectorAll('[data-tab]')){const active=b.dataset.tab===tab;b.classList.toggle('selected',active);if(active)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')} $('content').scrollTop=0;}
 function disarm(){s.present=false;s.heat=false;s.work=false}
 function send(data){try{window.AndroidClimate?.snapshot(JSON.stringify(data))}catch{}}
@@ -24,7 +25,7 @@ function render(){
  $('heater').textContent=test?(d.heat?'On':'Off'):plug?'Plug '+snapshot.plug:'Unknown';
  $('heroTarget').textContent=d.goal.toFixed(1)+'°C';$('target').textContent=d.goal.toFixed(1)+'°C';
  $('band').textContent='Proposed on at '+(d.goal-.5).toFixed(1)+'°C · off at '+(d.goal+.2).toFixed(1)+'°C';
- $('modeInfo').textContent=test?(s.mode==='boost'?d.remaining+' virtual minutes remaining':s.mode==='auto'?'Test routine '+fmt(c.start)+'–'+fmt(c.end):'Test heating off'):'Heating control not enabled';
+ $('modeInfo').textContent=test?(s.mode==='boost'?d.remaining+' virtual minutes remaining':s.mode==='auto'?'Test routine '+fmt(c.start)+'–'+fmt(c.end):'Test heating off'):'Set up devices in Google Home first. Heating is not enabled.';
  $('presence').hidden=!test||s.mode==='off'||c.holiday||d.fault||(s.mode==='auto'&&!d.work);$('presence').textContent=s.present?'Leave office / stop':'Confirm I am in the office';
  for(const m of ['auto','boost','off']){const b=$(m);b.disabled=!test||(m==='boost'&&(c.holiday||d.fault));b.classList.toggle('selected',test&&s.mode===m);b.setAttribute('aria-pressed',test&&s.mode===m);}
  $('minus').disabled=$('plus').disabled=c.eco;
@@ -62,4 +63,7 @@ $('learn').onclick=()=>{if(test){testRate=E.learn(testRate,16,18,30,true);render
 $('clearHistory').onclick=()=>{history=[];used=0;render()};
 $('connect').onclick=()=>{if(window.AndroidClimate){window.AndroidClimate.connect()}else $('deviceResult').textContent='Connection check is available in Android only.'};
 window.onDeviceCheck=r=>{snapshot=r&&r.ok?{...r,checkedAt:new Date().toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'})}:null;$('deviceResult').textContent=snapshot?'Read-only result · '+snapshot.temperature+' '+snapshot.unit+' · plug '+snapshot.plug+' · last reported '+(snapshot.reported||'unknown'):'Not connected: '+(r?.error||'unknown error');if(snapshot&&test){$('testMode').checked=false;$('testMode').onchange()}else render()};
-go('home');render();
+function paintGoogle(){let count=checks.filter(k=>googleChecks[k]).length;$('googleProgress').textContent=count+' / 7 manual checks complete. '+(count===7?'Compatibility reported by you; direct app connection still pending.':'Complete these as your kit arrives.');persist();}
+for(const k of checks){$(k).checked=googleChecks[k];$(k).onchange=()=>{googleChecks[k]=$(k).checked;paintGoogle()};}
+for(const b of document.querySelectorAll('[data-launch]'))b.onclick=()=>{if(window.AndroidClimate?.openSetupApp)window.AndroidClimate.openSetupApp(b.dataset.launch);else $('googleProgress').textContent='Open the corresponding app on Android.';};
+paintGoogle();go('home');render();

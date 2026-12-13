@@ -25,7 +25,9 @@ public class ClimateWidget extends AppWidgetProvider {
     v.setTextViewText(R.id.widget_mode,ready?p.getString("mode","Off"):"Open app");
     v.setTextViewText(R.id.widget_cost,ready?"Est. "+p.getString("cost","—"):"Est. —");
    }
-   v.setOnClickPendingIntent(R.id.widget_root,PendingIntent.getActivity(c,0,new Intent(c,MainActivity.class),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT));
+   PendingIntent open=PendingIntent.getActivity(c,0,new Intent(c,MainActivity.class),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
+   v.setOnClickPendingIntent(R.id.widget_root,open);
+   if(layout!=R.layout.widget_wide)v.setOnClickPendingIntent(R.id.widget_action,open);
    m.updateAppWidget(id,v);
   }
  }

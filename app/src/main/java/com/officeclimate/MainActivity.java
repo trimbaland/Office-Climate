@@ -42,7 +42,20 @@ public class MainActivity extends Activity {
  }
  class Bridge {
   @JavascriptInterface public void snapshot(String value){if(value==null||value.length()>512)return;try{JSONObject data=new JSONObject(value);android.content.SharedPreferences.Editor edit=getSharedPreferences("widget",0).edit();for(String key:new String[]{"value","status","target","mode","cost","source"}){String v=data.optString(key,"—");edit.putString(key,v.length()>30?v.substring(0,30):v);}edit.putLong("saved_at",System.currentTimeMillis()).apply();runOnUiThread(()->ClimateWidget.refresh(MainActivity.this));}catch(Exception ignored){}}
+  @JavascriptInterface public void openSetupApp(String name){runOnUiThread(()->launchSetup(name));}
   @JavascriptInterface public void connect(){runOnUiThread(()->connectionDialog());}
+ }
+ private void launchSetup(String name){
+  String pkg=null;String url=null;
+  if("google".equals(name)){pkg="com.google.android.apps.chromecast.app";}
+  else if("tapo".equals(name)){pkg="com.tplink.iot";}
+  else if("smartlife".equals(name)){pkg="com.tuya.smartlife";}
+  else if("automationHelp".equals(name)){url="https://support.google.com/googlehome/answer/15684394";}
+  else return;
+  try{
+   if(pkg!=null){android.content.Intent launch=getPackageManager().getLaunchIntentForPackage(pkg);if(launch!=null){startActivity(launch);return;}url="https://play.google.com/store/apps/details?id="+pkg;}
+   startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW,android.net.Uri.parse(url)));
+  }catch(android.content.ActivityNotFoundException e){Toast.makeText(this,"No app or browser available",Toast.LENGTH_LONG).show();}
  }
  private EditText field(LinearLayout l,String hint,boolean secret){EditText e=new EditText(this);e.setHint(hint);e.setSingleLine(true);if(secret)e.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);l.addView(e);return e;}
  private ScrollView scroll(LinearLayout l){ScrollView s=new ScrollView(this);s.addView(l);return s;}

@@ -14,3 +14,6 @@ Neon aqua, pink, gold and violet cards, color-coded simulated status and new lau
 
 ## v0.4
 Normal startup shows disconnected devices and no invented readings. Simulation is opt-in in Settings and resets each launch; test history is separate and ephemeral. Four bottom tabs, compact dashboard, root-level system bar/cutout/keyboard insets. Device checks are one-off read-only snapshots; no real heater commands or armed schedule. Widgets are cached status only. Debug signing may require uninstalling v0.3.
+
+## v0.5 Google Home setup
+Preferred route is guided manual setup through Tapo, Smart Life and Google Home, with seven self-reported checks and app-launch shortcuts. No Google OAuth or direct Home API integration yet: SDK must be downloaded from authenticated developer portal and OAuth configured for the stable app signing certificate and test user. See https://developers.home.google.com/apis/android/sdk and https://developers.home.google.com/apis/android/oauth. Home Assistant is an optional read-only fallback. No heater-on commands, automated schedule or background data access. Test with a lamp only. Redesigned widgets remain cached snapshots and open the app. Debug signature may require reinstall.
