@@ -53,6 +53,7 @@ public class MainActivity extends Activity {
   @JavascriptInterface public void refreshGoogle(){runOnUiThread(()->{if(homeSync!=null)homeSync.refreshNow();});}
   @JavascriptInterface public void snapshot(String value){if(value==null||value.length()>512)return;try{JSONObject data=new JSONObject(value);if("offline".equals(data.optString("source"))&&new JSONObject(homeSync==null?"{}":homeSync.snapshot()).optBoolean("ok"))return;android.content.SharedPreferences.Editor edit=getSharedPreferences("widget",0).edit();for(String key:new String[]{"value","status","target","mode","cost","source"}){String v=data.optString(key,"—");edit.putString(key,v.length()>30?v.substring(0,30):v);}edit.putLong("checked_at",data.optLong("checkedAtMs",0));edit.putLong("saved_at",System.currentTimeMillis()).apply();runOnUiThread(()->ClimateWidget.refresh(MainActivity.this));}catch(Exception ignored){}}
   @JavascriptInterface public void openSetupApp(String name){runOnUiThread(()->launchSetup(name));}
+  @JavascriptInterface public void officeRoutines(String plan){if(plan==null||plan.length()>1024)return;runOnUiThread(()->startActivity(new android.content.Intent(MainActivity.this,OfficeRoutineActivity.class).putExtra("plan",plan)));}
   @JavascriptInterface public void nativeHome(){runOnUiThread(()->openNativeHome());}
   @JavascriptInterface public void signingInfo(){runOnUiThread(()->showSigningInfo());}
   @JavascriptInterface public void connect(){runOnUiThread(()->connectionDialog());}

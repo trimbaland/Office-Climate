@@ -1,0 +1,210 @@
+package com.officeclimate
+
+import android.app.AlertDialog
+import android.os.Bundle
+import android.widget.*
+import android.view.View
+import androidx.activity.ComponentActivity
+import com.google.home.*
+import com.google.home.automation.*
+import com.google.home.google.Time
+import com.google.home.google.Time.Companion.currentTime
+import com.google.home.google.Time.Companion.dayOfWeek
+import com.google.home.matter.standard.*
+import com.google.home.matter.standard.TemperatureMeasurement.Companion.measuredValue
+import com.google.home.matter.standard.OnOff.Companion.on
+import com.google.home.matter.standard.OnOff.Companion.off
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
+import java.time.LocalTime
+import java.time.DayOfWeek
+import java.util.UUID
+import java.util.Locale
+import kotlin.math.roundToInt
+import org.json.JSONObject
+
+/** Phase one: actual cloud CRUD, but every graph is deliberately inactive.
+ * No execute(), direct commands, or enabling calls. Separate lamp validation required.
+ */
+internal data class RoutinePlan(val target: Double,val start: Int,val end: Int,val days: List<Int>) {
+    init { require(target.isFinite() && target in 16.0..22.0 && start in 0..1438 && end in 1..1439 && start<end && days.isNotEmpty() && days.all{it in 0..6} && days.distinct().size==days.size) }
+    val low = ((target-.5)*100).roundToInt()
+    val high = ((target+.2)*100).roundToInt()
+    val begins: LocalTime get()=LocalTime.of(start/60,start%60)
+    val finishes: LocalTime get()=LocalTime.of(end/60,end%60)
+    fun json()=JSONObject().put("target",target).put("start",start).put("end",end).put("days",org.json.JSONArray(days)).toString()
+    companion object {
+        fun parse(raw: String): RoutinePlan {
+            val o=JSONObject(raw);val a=o.getJSONArray("days")
+            return RoutinePlan(o.getDouble("target"),o.getInt("start"),o.getInt("end"),(0 until a.length()).map{a.getInt(it)})
+        }
+        val default=RoutinePlan(19.0,510,1050,listOf(0,1,2,3))
+    }
+}
+private const val PREFIX="Office Climate test"
+private val RULES=listOf("Low temperature","Start of day","High temperature","End of day")
+private fun description(token:String,rule:String,p:RoutinePlan) =
+    "Office Climate disabled lamp-test draft | $token | $rule | "+p.json()
+
+private fun drafts(structure:Structure,sensor:HomeDevice,plug:HomeDevice,p:RoutinePlan,token:String):List<DraftAutomation> {
+    // Matter measuredValue is in hundredths of a Celsius degree.
+    return listOf(
+        automation {
+            name="$PREFIX · "+RULES[0]; description=description(token,RULES[0],p); isActive=false
+            sequential {
+                val t=starter<_>(sensor,TemperatureSensorDevice,TemperatureMeasurement)
+                val clock=stateReader<_>(structure,Time)
+                condition {
+                    val day=p.days.map{clock.dayOfWeek equals DayOfWeek.of(it+1)}.reduce{a,b->a or b}
+                    expression=(t.measuredValue lessThan p.low) and day and
+                        (clock.currentTime greaterThanOrEquals p.begins) and (clock.currentTime lessThan p.finishes)
+                }
+                action(plug,OnOffPluginUnitDevice){command(OnOff.on())}
+            }
+        },
+        automation {
+            name="$PREFIX · "+RULES[1]; description=description(token,RULES[1],p); isActive=false
+            sequential {
+                starter<_>(structure,Time.ScheduledTimeEvent){parameter(Time.ScheduledTimeEvent.clockTime(p.begins))}
+                val t=stateReader<_>(sensor,TemperatureSensorDevice,TemperatureMeasurement)
+                val clock=stateReader<_>(structure,Time)
+                condition {
+                    val day=p.days.map{clock.dayOfWeek equals DayOfWeek.of(it+1)}.reduce{a,b->a or b}
+                    expression=(t.measuredValue lessThan p.low) and day
+                }
+                action(plug,OnOffPluginUnitDevice){command(OnOff.on())}
+            }
+        },
+        automation {
+            name="$PREFIX · "+RULES[2]; description=description(token,RULES[2],p); isActive=false
+            sequential {
+                val t=starter<_>(sensor,TemperatureSensorDevice,TemperatureMeasurement)
+                condition { expression=t.measuredValue greaterThan p.high }
+                action(plug,OnOffPluginUnitDevice){command(OnOff.off())}
+            }
+        },
+        automation {
+            name="$PREFIX · "+RULES[3]; description=description(token,RULES[3],p); isActive=false
+            sequential {
+                starter<_>(structure,Time.ScheduledTimeEvent){parameter(Time.ScheduledTimeEvent.clockTime(p.finishes))}
+                action(plug,OnOffPluginUnitDevice){command(OnOff.off())}
+            }
+        }
+    )
+}
+
+class OfficeRoutineActivity: ComponentActivity() {
+    private val scope=CoroutineScope(SupervisorJob()+Dispatchers.Main.immediate)
+    private var work:Job?=null
+    private lateinit var status:TextView
+    private lateinit var rows:LinearLayout
+    private lateinit var buttons:List<Button>
+    private lateinit var target:EditText
+    private lateinit var start:TimePicker
+    private lateinit var end:TimePicker
+    private lateinit var days:List<CheckBox>
+    private val prefs get()=getSharedPreferences("routine_cloud_v1",MODE_PRIVATE)
+    private val token:String get()=prefs.getString("owner",null)?:UUID.randomUUID().toString().also{prefs.edit().putString("owner",it).commit()}
+    override fun onCreate(savedInstanceState:Bundle?) {
+        super.onCreate(savedInstanceState)
+        val r=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(32,32,32,32)}
+        val scroll=ScrollView(this);scroll.addView(r);setContentView(scroll)
+        if(android.os.Build.VERSION.SDK_INT>=30){
+            window.setDecorFitsSystemWindows(false)
+            scroll.setOnApplyWindowInsetsListener{v,i->val b=i.getInsets(android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.displayCutout());v.setPadding(b.left,b.top,b.right,b.bottom);android.view.WindowInsets.CONSUMED}
+            scroll.requestApplyInsets()
+        }
+        fun text(value:String,size:Float=15f)=TextView(this).apply{text=value;textSize=size;setPadding(0,10,0,10);r.addView(this)}
+        text("Google Home routines",24f)
+        text("Cloud routine editor · disabled validation only · build "+BuildConfig.VERSION_NAME)
+        text("Your existing Google Home routines are not imported or edited. Unplug any heater and connect a small lamp before saving test drafts. This build cannot enable or execute routines.")
+        val plan=try{RoutinePlan.parse(prefs.getString("plan",null)?:intent.getStringExtra("plan")?:"{}")}catch(_:Exception){RoutinePlan.default}
+        text("Target temperature (°C)")
+        target=EditText(this).apply{inputType=android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL;setSingleLine(true);setText(String.format(Locale.US,"%.1f",plan.target))};r.addView(target)
+        text("Working days")
+        days=listOf("Mon","Tue","Wed","Thu","Fri","Sat","Sun").mapIndexed{i,n->CheckBox(this).apply{text=n;isChecked=i in plan.days;r.addView(this)}}
+        text("Start")
+        start=TimePicker(this).apply{setIs24HourView(true);hour=plan.start/60;minute=plan.start%60};r.addView(start)
+        text("Finish")
+        end=TimePicker(this).apply{setIs24HourView(true);hour=plan.end/60;minute=plan.end%60};r.addView(end)
+        status=text("Check cloud status or save disabled drafts.")
+        rows=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL};r.addView(rows)
+        fun button(label:String,click:()->Unit)=Button(this).apply{text=label;setOnClickListener{click()};r.addView(this)}
+        val check=button("Check cloud status"){operation("check")}
+        val save=button("Save / update disabled drafts"){
+            val p=try{readPlan()}catch(_:Exception){status.text="Enter target 16–22°C, at least one working day and finish after start.";return@button}
+            AlertDialog.Builder(this).setTitle("Save four inactive Google Home test routines?")
+                .setMessage("Confirm that the heater is disconnected and only a lamp is attached. The new rules will remain disabled. Existing Google Home routines are untouched. Target "+p.target+"°C; below "+p.low/100.0+"°C; above "+p.high/100.0+"°C.")
+                .setNegativeButton("Cancel",null).setPositiveButton("Lamp connected — save"){_,_->operation("save",p)}.show()
+        }
+        val pause=button("Disable Office Climate test routines"){operation("disable")}
+        val remove=button("Delete Office Climate test routines"){
+            AlertDialog.Builder(this).setTitle("Delete our test routines?").setMessage("Only the Office Climate test drafts created by this installation will be deleted. Other routines remain untouched.").setNegativeButton("Cancel",null).setPositiveButton("Delete"){_,_->operation("delete")}.show()
+        }
+        buttons=listOf(check,save,pause,remove)
+        button("Back to dashboard"){finish()}
+    }
+    private fun readPlan()=RoutinePlan(target.text.toString().toDouble(),start.hour*60+start.minute,end.hour*60+end.minute,days.indices.filter{days[it].isChecked})
+    private fun own(a:Automation,owner:String)=RULES.any{r->a.name=="$PREFIX · $r" && a.description.orEmpty().startsWith("Office Climate disabled lamp-test draft | $owner | $r | ")}
+    private fun operation(op:String,plan:RoutinePlan?=null){
+        if(work?.isActive==true)return
+        buttons.forEach{it.isEnabled=false};status.text="Checking Google Home…";rows.removeAllViews()
+        work=scope.launch{
+            var changed=0
+            try{
+                withTimeout(120000){
+                    val gms=packageManager.getPackageInfo("com.google.android.gms",0).versionName.orEmpty().substringBefore(" ").split(".").mapNotNull{it.toIntOrNull()}
+                    require(gms.size>=3 && gms[0]*10000+gms[1]*100+gms[2]>=264332 && SdkRuntimeProbe.missing()==null){"SDK compatibility check failed"}
+                    val client=OfficeHomeClient.get(this@OfficeRoutineActivity)
+                    val permission=withTimeout(15000){client.hasPermissions().first{it!=PermissionsState.PERMISSIONS_STATE_UNINITIALIZED}}
+                    require(permission==PermissionsState.GRANTED){"Authorize Google Home in Settings first"}
+                    val structure=client.structures().list().singleOrNull()?:error("Exactly one authorized home is required for this test")
+                    val owner=token
+                    var existing=structure.automations().first().filter{own(it,owner)}
+                    when(op){
+                        "save"->{
+                            require(plan!=null)
+                            // Refuse cross-home or ambiguous matching; no other device is ever selected.
+                            val devices=structure.devices().list()
+                            val sensor=devices.filter{it.name=="TH06"&&it.has(TemperatureSensorDevice)}.singleOrNull()?:error("Unique TH06 sensor not found")
+                            val plug=devices.filter{it.name=="Office Heater"&&it.has(OnOffPluginUnitDevice)}.singleOrNull()?:error("Unique Office Heater plug not found")
+                            require(existing.none{it.isActive}){"Disable existing Office Climate test rules before editing"}
+                            val next=drafts(structure,sensor,plug,plan,owner)
+                            for(draft in next){
+                                status.text="Saving inactive rule "+(changed+1)+" / 4…"
+                                val old=existing.filter{it.name==draft.name}
+                                require(old.size<=1){"Duplicate Office Climate test rules; delete drafts first"}
+                                if(old.isEmpty()){
+                                    val saved=structure.createAutomation(draft)
+                                    if(saved.isActive){saved.update{isActive=false};error("Unexpected active cloud response; stopped saving")}
+                                }else{
+                                    old.single().update{isActive=false;description=draft.description;automationGraph=draft.automationGraph}
+                                }
+                                changed++
+                            }
+                            prefs.edit().putString("plan",plan.json()).apply()
+                        }
+                        "disable"->for(a in existing){a.update{isActive=false};changed++}
+                        "delete"->for(a in existing){require(!a.isActive){"Disable the test rules before deleting"};structure.deleteAutomation(a.id);changed++}
+                    }
+                    existing=structure.automations().first().filter{own(it,owner)}
+                    for(a in existing.sortedBy{it.name}){
+                        val issues=if(a.isValid)"" else "\n"+a.validationIssues.joinToString("\n"){it.javaClass.simpleName}
+                        rows.addView(TextView(this@OfficeRoutineActivity).apply{text=a.name+"\n"+(if(a.isActive)"ACTIVE" else "Disabled")+" · "+(if(a.isValid)"Google validated" else "Invalid")+issues;textSize=16f;setPadding(0,12,0,12)})
+                    }
+                    status.text=when{
+                        existing.isEmpty()->"No Office Climate test rules found. Other routines are not shown."
+                        existing.any{it.isActive}->"Active test rule found. Disable it before editing."
+                        existing.size==4 && existing.all{it.isValid}->"Four disabled rules validated by Google. No switching has been tested."
+                        else->"Partial or invalid set: "+existing.size+" / 4. Review validation issues; do not enable."
+                    }
+                }
+            }catch(e:TimeoutCancellationException){status.text="Timed out after $changed completed changes. Check cloud status before retrying."}
+             catch(e:CancellationException){throw e}
+             catch(e:Exception){status.text="Cloud operation stopped after $changed changes: "+(HomeDiagnostics.sanitise(e.message)?:e.javaClass.simpleName)+". Check cloud status before retrying."}
+             catch(e:LinkageError){status.text="SDK compatibility error: "+e.javaClass.simpleName}
+            finally{buttons.forEach{it.isEnabled=true}}
+        }
+    }
+    override fun onDestroy(){scope.cancel();super.onDestroy()}
+}

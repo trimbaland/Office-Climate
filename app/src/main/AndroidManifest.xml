@@ -5,6 +5,7 @@
  <queries><package android:name="com.google.android.gms"/><package android:name="com.google.android.apps.chromecast.app"/><package android:name="com.tplink.iot"/><package android:name="com.tuya.smartlife"/></queries>
  <application android:name=".HomeDiagnostics" android:label="Office Climate" android:theme="@android:style/Theme.Material.NoActionBar" android:allowBackup="false" android:usesCleartextTraffic="false" android:icon="@drawable/ic_climate">
   <service android:name=".HomeRefreshJob" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="true"/>
+  <activity android:name=".OfficeRoutineActivity" android:exported="false"/>
   <activity android:name=".HomeConnectionActivity" android:exported="false"/>
   <activity android:name=".MainActivity" android:exported="true"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity>
   <receiver android:name=".ClimateWidget" android:label="Pocket · 2×2" android:exported="false"><intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter><meta-data android:name="android.appwidget.provider" android:resource="@xml/climate_widget"/></receiver>

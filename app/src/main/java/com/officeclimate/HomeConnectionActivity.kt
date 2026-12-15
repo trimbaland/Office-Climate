@@ -5,6 +5,7 @@ import android.widget.*
 import androidx.activity.ComponentActivity
 import com.google.home.*
 import com.google.home.matter.standard.*
+import com.google.home.google.Time
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 import java.util.Locale
@@ -16,7 +17,7 @@ internal object OfficeHomeClient {
         return instance ?: Home.getClient(context.applicationContext, HomeConfig(
             coroutineContext = Dispatchers.IO,
             factoryRegistry = FactoryRegistry(
-                traits = listOf(TemperatureMeasurement, RelativeHumidityMeasurement, OnOff),
+                traits = listOf(TemperatureMeasurement, RelativeHumidityMeasurement, OnOff, Time),
                 types = listOf(TemperatureSensorDevice, HumiditySensorDevice, OnOffPluginUnitDevice)
             )
         )).also { instance = it }
