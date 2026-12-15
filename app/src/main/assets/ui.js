@@ -32,18 +32,18 @@ function render(){
  $('presence').hidden=!test||s.mode==='off'||c.holiday||d.fault||(s.mode==='auto'&&!d.work);$('presence').textContent=s.present?'Leave office / stop':'Confirm I am in the office';
  for(const m of ['auto','boost','off']){const b=$(m);b.disabled=!test||(m==='boost'&&(c.holiday||d.fault));b.classList.toggle('selected',test&&s.mode===m);b.setAttribute('aria-pressed',test&&s.mode===m);}
  $('minus').disabled=$('plus').disabled=c.eco;
- $('readySummary').textContent='Ready by '+fmt(c.start);$('offSummary').textContent='Off at '+fmt(c.end);
+ $('readySummary').textContent='Start '+fmt(c.start);$('offSummary').textContent='Off at '+fmt(c.end);
  for(const e of document.querySelectorAll('[data-day]')){const on=c.days.includes(Number(e.dataset.day));e.classList.toggle('on',on);if(e.tagName==='BUTTON')e.setAttribute('aria-pressed',on)}
  $('plugStatus').textContent=plug?'Checked · '+snapshot.plug:checked?'Unavailable':googleChecks.linkTapo?'Linked (manual)':'Not connected';
- $('sensorStatus').textContent=valid?'Checked':checked?'Unavailable':'Not connected';
+ $('sensorStatus').textContent=valid?'Checked':checked?'Unavailable':googleChecks.linkTuya?'Linked (manual)':'Not connected';
  $('deviceCount').textContent=(Number(!!plug)+Number(!!valid))+' / 2 API checked';
  $('testBanner').hidden=$('testControls').hidden=!test;$('testMode').checked=test;
  $('simtime').value=fmt(s.minute);$('simday').value=s.day;$('simlabel').textContent=s.temp.toFixed(1)+'°C';
  $('learning').textContent=test&&testRate?'Test lead '+E.lead(cfg,s.temp)+' min.':'No verified warm-up samples yet.';
- $('scheduleError').textContent=c.start>=c.end?'End must be after start. Schedule disabled.':'';
+ $('scheduleError').textContent=c.start>=c.end?'End must be after start. Local plan invalid.':'';
  const cost=E.cost(used,c.watts,c.tariff);$('runtime').textContent=test?used+'m':'—';$('energy').textContent=test?cost.kwh.toFixed(2)+' kWh':'—';$('cost').textContent=test?'£'+cost.pounds.toFixed(2):'—';
  $('histText').textContent=test?history.length+' simulated samples':observed.length?observed.length+' manually logged observations':'No temperature observations yet.';$('chart').hidden=!test&&observed.length<2;$('clearHistory').hidden=!test;renderObservations();
- if(test||observed.length>=2){const samples=test?history:observed;let g=$('chart').getContext('2d');g.clearRect(0,0,640,240);g.strokeStyle='#a3ecda';g.lineWidth=4;g.beginPath();samples.forEach((p,i)=>{let x=20+600*i/Math.max(1,samples.length-1),y=220-200*p.temp/45;if(i)g.lineTo(x,y);else{g.moveTo(x,y);if(samples.length===1)g.lineTo(x+2,y)}});g.stroke()}
+ if(test||observed.length>=2){const samples=test?history:observed;const lo=Math.floor(Math.min(17,...samples.map(p=>p.temp)))-1,hi=Math.ceil(Math.max(21,...samples.map(p=>p.temp)))+1;let g=$('chart').getContext('2d');g.clearRect(0,0,640,240);g.strokeStyle='#a3ecda';g.lineWidth=4;g.beginPath();samples.forEach((p,i)=>{let x=20+600*i/Math.max(1,samples.length-1),y=220-200*(p.temp-lo)/(hi-lo);if(i)g.lineTo(x,y);else{g.moveTo(x,y);if(samples.length===1)g.lineTo(x+2,y)}});g.stroke()}
  persist();send({source:test?'test':checked?'read':manual?'manual':confirmed?'external':'offline',value:value==='—'?'—':value+'°C',status:test?state:checked?'Checked '+snapshot.checkedAt:manual?Observation.date(last.at):confirmed?'Lamp tests confirmed':'Not connected',target:d.goal.toFixed(1)+'°C',mode:test?s.mode:confirmed?'Google Home':'Not armed',cost:test?'£'+cost.pounds.toFixed(2):'—'});
 }
 for(const b of document.querySelectorAll('[data-tab]'))b.onclick=()=>go(b.dataset.tab);
