@@ -81,7 +81,11 @@ $('clearObservations').onclick=()=>{if(confirm('Delete all manually logged obser
 for(const k of routineChecks){$(k).checked=routineFlags[k];$(k).onchange=()=>{routineFlags[k]=$(k).checked;render();};}
 $('confirmTests').onclick=()=>{if(!confirm('Confirm both devices are linked and all three routines worked with a lamp, not a heater?'))return;for(const k of checks){googleChecks[k]=true;$(k).checked=true;}for(const k of routineChecks){routineFlags[k]=true;$(k).checked=true;}paintGoogle();$('testConfirmMessage').textContent='Recorded your lamp-test confirmation. No routine has been changed.';render();};
 $('signingInfo').onclick=()=>{if(window.AndroidClimate?.signingInfo)window.AndroidClimate.signingInfo();};
-$('officeRoutines').onclick=()=>{if(test){$('scheduleError').textContent='Exit simulation before opening the cloud editor.';return;}if(window.AndroidClimate?.officeRoutines)window.AndroidClimate.officeRoutines(JSON.stringify({target:c.eco?17.5:c.target,start:c.start,end:c.end,days:c.days}));else $('scheduleError').textContent='Cloud editor is available in the Android app.';};
+function paintProtection(){try{const p=JSON.parse(window.AndroidClimate?.protectionStatus?.()||'{}');if(Number.isFinite(p.minimum)&&document.activeElement!==$('minimumProtection'))$('minimumProtection').value=p.minimum;const flags=[];if(p.stale)flags.push('Sensor readings old or unavailable');else {if(p.critical)flags.push('Critical cold');else if(p.cold)flags.push('Below minimum');if(p.humid)flags.push('High humidity');}if(p.holidayConfirmed)flags.push('App rules disabled; check original routines and plug');$('protectionStatus').textContent=flags.join(' · ')||'Monitoring';$('dewPoint').textContent=Number.isFinite(p.dew)?p.dew.toFixed(1)+'°C (condensation possible on colder surfaces)':'—';}catch{}}
+$('minimumProtection').onchange=()=>{const n=Number($('minimumProtection').value);if(Number.isFinite(n)&&n>=8&&n<=16)window.AndroidClimate?.setProtectionMinimum?.(n);paintProtection()};
+$('protectionNotifications').onclick=()=>window.AndroidClimate?.protectionNotifications?.();
+$('holidayRules').onclick=()=>{if(!test)window.AndroidClimate?.holidayRules?.()};
+$('officeRoutines').onclick=()=>{if(test){$('scheduleError').textContent='Exit simulation before opening the cloud editor.';return;}if(window.AndroidClimate?.officeRoutines)window.AndroidClimate.officeRoutines(JSON.stringify({target:c.eco?17.5:c.target,start:c.start,end:c.end,days:c.days,minimum:Number($('minimumProtection').value)||12}));else $('scheduleError').textContent='Cloud editor is available in the Android app.';};
 $('nativeHome').onclick=()=>{if(window.AndroidClimate?.nativeHome)window.AndroidClimate.nativeHome()};
 let lastGoogleRender='';
 function mergeNativeHistory(){try{const raw=JSON.parse(window.AndroidClimate?.googleHistory?.()||'[]');const combined=Observation.clean([...googleHistory,...raw]);const unique=new Map();for(const x of combined)unique.set(x.at,{...x,source:'google'});const next=[...unique.values()].slice(-500);const changed=JSON.stringify(next)!==JSON.stringify(googleHistory);googleHistory=next;return changed}catch{return false}}
@@ -90,7 +94,7 @@ $('backgroundEnabled').onchange=()=>{window.AndroidClimate?.backgroundEnabled?.(
 $('clearGoogleHistory').onclick=()=>{if(confirm('Delete saved Google Home temperature history?')){window.AndroidClimate?.clearGoogleHistory?.();googleHistory=[];lastGoogleRender='';render();}};
 function readGoogle(){
  if(test)return;
- const historyChanged=mergeNativeHistory();paintBackground();
+ const historyChanged=mergeNativeHistory();paintBackground();paintProtection();
  let raw=null,next=null;try{raw=JSON.parse(window.AndroidClimate?.googleSnapshot()||'{}');next=GoogleSnapshot.parse(raw)}catch{}
  if(next){
   const marker=JSON.stringify([next,GoogleSnapshot.stale(next)]);

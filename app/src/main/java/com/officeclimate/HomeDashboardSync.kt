@@ -34,6 +34,7 @@ internal object HomeDashboardStore {
         }
         edit.apply()
         updateWidget(c,value)
+        ClimateProtection.evaluate(c)
     }
     fun restoreWidget(c: Context) {
         val value = try { JSONObject(json(c)) } catch (_: Exception) { JSONObject() }
@@ -57,6 +58,7 @@ internal object HomeDashboardStore {
         val old = try { JSONObject(json(c)) } catch (_: Exception) { JSONObject() }
         old.put("error",reason).put("attemptAtMs",System.currentTimeMillis())
         prefs(c).edit().putString("snapshot",old.toString()).apply()
+        ClimateProtection.evaluate(c)
         val w = c.getSharedPreferences("widget",Context.MODE_PRIVATE)
         if(w.getString("source","")=="google"){
             w.edit().putString("status","Refresh failed").apply()

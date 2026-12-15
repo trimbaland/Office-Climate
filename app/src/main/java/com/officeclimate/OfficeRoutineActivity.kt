@@ -26,23 +26,25 @@ import org.json.JSONObject
 /** Phase one: actual cloud CRUD, but every graph is deliberately inactive.
  * No execute(), direct commands, or enabling calls. Separate lamp validation required.
  */
-internal data class RoutinePlan(val target: Double,val start: Int,val end: Int,val days: List<Int>) {
-    init { require(target.isFinite() && target in 16.0..22.0 && start in 0..1438 && end in 1..1439 && start<end && days.isNotEmpty() && days.all{it in 0..6} && days.distinct().size==days.size) }
+internal data class RoutinePlan(val target: Double,val start: Int,val end: Int,val days: List<Int>,val minimum: Double=12.0) {
+    init { require(target.isFinite() && target in 16.0..22.0 && start in 0..1438 && end in 1..1439 && start<end && days.isNotEmpty() && days.all{it in 0..6} && days.distinct().size==days.size && minimum.isFinite() && minimum in 8.0..16.0 && minimum+1.0<target-.5) }
     val low = ((target-.5)*100).roundToInt()
     val high = ((target+.2)*100).roundToInt()
+    val frostLow=(minimum*100).roundToInt().toShort()
+    val frostHigh=((minimum+1.0)*100).roundToInt().toShort()
     val begins: LocalTime get()=LocalTime.of(start/60,start%60)
     val finishes: LocalTime get()=LocalTime.of(end/60,end%60)
-    fun json()=JSONObject().put("target",target).put("start",start).put("end",end).put("days",org.json.JSONArray(days)).toString()
+    fun json()=JSONObject().put("target",target).put("start",start).put("end",end).put("days",org.json.JSONArray(days)).put("minimum",minimum).toString()
     companion object {
         fun parse(raw: String): RoutinePlan {
             val o=JSONObject(raw);val a=o.getJSONArray("days")
-            return RoutinePlan(o.getDouble("target"),o.getInt("start"),o.getInt("end"),(0 until a.length()).map{a.getInt(it)})
+            return RoutinePlan(o.getDouble("target"),o.getInt("start"),o.getInt("end"),(0 until a.length()).map{a.getInt(it)},o.optDouble("minimum",12.0))
         }
         val default=RoutinePlan(19.0,510,1050,listOf(0,1,2,3))
     }
 }
 private const val PREFIX="Office Climate test"
-private val RULES=listOf("Low temperature","Start of day","High temperature","End of day")
+private val RULES=listOf("Low temperature","Start of day","High temperature","End of day","Cold protection low","Cold protection high")
 private fun description(token:String,rule:String,p:RoutinePlan) =
     "Office Climate disabled lamp-test draft | $token | $rule | "+p.json()
 
@@ -56,7 +58,7 @@ private fun drafts(structure:Structure,sensor:HomeDevice,plug:HomeDevice,p:Routi
                 val clock=stateReader<_>(structure,Time)
                 condition {
                     val day=p.days.map{clock.dayOfWeek equals DayOfWeek.of(it+1)}.reduce{a,b->a or b}
-                    expression=(t.measuredValue lessThan p.low) and day and
+                    expression=(t.measuredValue lessThan p.low.toShort()) and day and
                         (clock.currentTime greaterThanOrEquals p.begins) and (clock.currentTime lessThan p.finishes)
                 }
                 action(plug,OnOffPluginUnitDevice){command(OnOff.on())}
@@ -70,7 +72,7 @@ private fun drafts(structure:Structure,sensor:HomeDevice,plug:HomeDevice,p:Routi
                 val clock=stateReader<_>(structure,Time)
                 condition {
                     val day=p.days.map{clock.dayOfWeek equals DayOfWeek.of(it+1)}.reduce{a,b->a or b}
-                    expression=(t.measuredValue lessThan p.low) and day
+                    expression=(t.measuredValue lessThan p.low.toShort()) and day
                 }
                 action(plug,OnOffPluginUnitDevice){command(OnOff.on())}
             }
@@ -79,7 +81,7 @@ private fun drafts(structure:Structure,sensor:HomeDevice,plug:HomeDevice,p:Routi
             name="$PREFIX · "+RULES[2]; description=description(token,RULES[2],p); isActive=false
             sequential {
                 val t=starter<_>(sensor,TemperatureSensorDevice,TemperatureMeasurement)
-                condition { expression=t.measuredValue greaterThan p.high }
+                condition { expression=t.measuredValue greaterThan p.high.toShort() }
                 action(plug,OnOffPluginUnitDevice){command(OnOff.off())}
             }
         },
@@ -87,6 +89,34 @@ private fun drafts(structure:Structure,sensor:HomeDevice,plug:HomeDevice,p:Routi
             name="$PREFIX · "+RULES[3]; description=description(token,RULES[3],p); isActive=false
             sequential {
                 starter<_>(structure,Time.ScheduledTimeEvent){parameter(Time.ScheduledTimeEvent.clockTime(p.finishes))}
+                action(plug,OnOffPluginUnitDevice){command(OnOff.off())}
+            }
+        },
+        automation {
+            name="$PREFIX · "+RULES[4]; description=description(token,RULES[4],p); isActive=false
+            sequential {
+                val t=starter<_>(sensor,TemperatureSensorDevice,TemperatureMeasurement)
+                val clock=stateReader<_>(structure,Time)
+                condition {
+                    val outsideTime=(clock.currentTime lessThan p.begins) or (clock.currentTime greaterThanOrEquals p.finishes)
+                    val nonwork=(0..6).filter{it !in p.days}.map{clock.dayOfWeek equals DayOfWeek.of(it+1)}
+                    val outside=nonwork.fold(outsideTime){a,b->a or b}
+                    expression=(t.measuredValue lessThan p.frostLow) and outside
+                }
+                action(plug,OnOffPluginUnitDevice){command(OnOff.on())}
+            }
+        },
+        automation {
+            name="$PREFIX · "+RULES[5]; description=description(token,RULES[5],p); isActive=false
+            sequential {
+                val t=starter<_>(sensor,TemperatureSensorDevice,TemperatureMeasurement)
+                val clock=stateReader<_>(structure,Time)
+                condition {
+                    val outsideTime=(clock.currentTime lessThan p.begins) or (clock.currentTime greaterThanOrEquals p.finishes)
+                    val nonwork=(0..6).filter{it !in p.days}.map{clock.dayOfWeek equals DayOfWeek.of(it+1)}
+                    val outside=nonwork.fold(outsideTime){a,b->a or b}
+                    expression=(t.measuredValue greaterThan p.frostHigh) and outside
+                }
                 action(plug,OnOffPluginUnitDevice){command(OnOff.off())}
             }
         }
@@ -100,6 +130,7 @@ class OfficeRoutineActivity: ComponentActivity() {
     private lateinit var rows:LinearLayout
     private lateinit var buttons:List<Button>
     private lateinit var target:EditText
+    private lateinit var minimum:EditText
     private lateinit var start:TimePicker
     private lateinit var end:TimePicker
     private lateinit var days:List<CheckBox>
@@ -121,6 +152,8 @@ class OfficeRoutineActivity: ComponentActivity() {
         val plan=try{RoutinePlan.parse(prefs.getString("plan",null)?:intent.getStringExtra("plan")?:"{}")}catch(_:Exception){RoutinePlan.default}
         text("Target temperature (°C)")
         target=EditText(this).apply{inputType=android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL;setSingleLine(true);setText(String.format(Locale.US,"%.1f",plan.target))};r.addView(target)
+        text("Minimum outside working hours (°C) · disabled cold-protection test drafts only")
+        minimum=EditText(this).apply{inputType=android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL;setSingleLine(true);setText(String.format(Locale.US,"%.1f",plan.minimum))};r.addView(minimum)
         text("Working days")
         days=listOf("Mon","Tue","Wed","Thu","Fri","Sat","Sun").mapIndexed{i,n->CheckBox(this).apply{text=n;isChecked=i in plan.days;r.addView(this)}}
         text("Start")
@@ -131,20 +164,22 @@ class OfficeRoutineActivity: ComponentActivity() {
         rows=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL};r.addView(rows)
         fun button(label:String,click:()->Unit)=Button(this).apply{text=label;setOnClickListener{click()};r.addView(this)}
         val check=button("Check cloud status"){operation("check")}
+        val holiday=button("Holiday · disable all Office Climate rules"){operation("disable")}
         val save=button("Save / update disabled drafts"){
-            val p=try{readPlan()}catch(_:Exception){status.text="Enter target 16–22°C, at least one working day and finish after start.";return@button}
-            AlertDialog.Builder(this).setTitle("Save four inactive Google Home test routines?")
-                .setMessage("Confirm that the heater is disconnected and only a lamp is attached. The new rules will remain disabled. Existing Google Home routines are untouched. Target "+p.target+"°C; below "+p.low/100.0+"°C; above "+p.high/100.0+"°C.")
+            val p=try{readPlan()}catch(_:Exception){status.text="Enter target 16–22°C, minimum 8–16°C at least 1.5°C below target, at least one day, and finish after start.";return@button}
+            AlertDialog.Builder(this).setTitle("Save six inactive Google Home test routines?")
+                .setMessage("Confirm that the heater is disconnected and only a lamp is attached. The new rules will remain disabled. Existing Google Home routines are untouched. Target "+p.target+"°C; below "+p.low/100.0+"°C; above "+p.high/100.0+"°C. Cold-protection drafts: below "+p.minimum+"°C, above "+(p.minimum+1)+"°C.")
                 .setNegativeButton("Cancel",null).setPositiveButton("Lamp connected — save"){_,_->operation("save",p)}.show()
         }
         val pause=button("Disable Office Climate test routines"){operation("disable")}
         val remove=button("Delete Office Climate test routines"){
             AlertDialog.Builder(this).setTitle("Delete our test routines?").setMessage("Only the Office Climate test drafts created by this installation will be deleted. Other routines remain untouched.").setNegativeButton("Cancel",null).setPositiveButton("Delete"){_,_->operation("delete")}.show()
         }
-        buttons=listOf(check,save,pause,remove)
+        buttons=listOf(check,save,pause,remove,holiday)
         button("Back to dashboard"){finish()}
+        if(intent.getBooleanExtra("holiday",false)) operation("disable")
     }
-    private fun readPlan()=RoutinePlan(target.text.toString().toDouble(),start.hour*60+start.minute,end.hour*60+end.minute,days.indices.filter{days[it].isChecked})
+    private fun readPlan()=RoutinePlan(target.text.toString().toDouble(),start.hour*60+start.minute,end.hour*60+end.minute,days.indices.filter{days[it].isChecked},minimum.text.toString().toDouble())
     private fun own(a:Automation,owner:String)=RULES.any{r->a.name=="$PREFIX · $r" && a.description.orEmpty().startsWith("Office Climate disabled lamp-test draft | $owner | $r | ")}
     private fun operation(op:String,plan:RoutinePlan?=null){
         if(work?.isActive==true)return
@@ -171,7 +206,7 @@ class OfficeRoutineActivity: ComponentActivity() {
                             require(existing.none{it.isActive}){"Disable existing Office Climate test rules before editing"}
                             val next=drafts(structure,sensor,plug,plan,owner)
                             for(draft in next){
-                                status.text="Saving inactive rule "+(changed+1)+" / 4…"
+                                status.text="Saving inactive rule "+(changed+1)+" / 6…"
                                 val old=existing.filter{it.name==draft.name}
                                 require(old.size<=1){"Duplicate Office Climate test rules; delete drafts first"}
                                 if(old.isEmpty()){
@@ -183,6 +218,7 @@ class OfficeRoutineActivity: ComponentActivity() {
                                 changed++
                             }
                             prefs.edit().putString("plan",plan.json()).apply()
+                            ClimateProtection.setMinimum(this@OfficeRoutineActivity,plan.minimum)
                         }
                         "disable"->for(a in existing){a.update{isActive=false};changed++}
                         "delete"->for(a in existing){require(!a.isActive){"Disable the test rules before deleting"};structure.deleteAutomation(a.id);changed++}
@@ -192,11 +228,17 @@ class OfficeRoutineActivity: ComponentActivity() {
                         val issues=if(a.isValid)"" else "\n"+a.validationIssues.joinToString("\n"){it.javaClass.simpleName}
                         rows.addView(TextView(this@OfficeRoutineActivity).apply{text=a.name+"\n"+(if(a.isActive)"ACTIVE" else "Disabled")+" · "+(if(a.isValid)"Google validated" else "Invalid")+issues;textSize=16f;setPadding(0,12,0,12)})
                     }
+                    if(op=="disable"){
+                        val verified=existing.none{it.isActive}
+                        prefs.edit().putBoolean("holidayConfirmed",verified).apply()
+                        status.text=if(verified)"Holiday: all "+existing.size+" Office Climate rules confirmed disabled. Existing Google Home routines are NOT disabled; turn those off separately. Monitoring continues." else "Holiday incomplete: one or more Office Climate rules still active."
+                        return@withTimeout
+                    }
                     status.text=when{
                         existing.isEmpty()->"No Office Climate test rules found. Other routines are not shown."
                         existing.any{it.isActive}->"Active test rule found. Disable it before editing."
-                        existing.size==4 && existing.all{it.isValid}->"Four disabled rules validated by Google. No switching has been tested."
-                        else->"Partial or invalid set: "+existing.size+" / 4. Review validation issues; do not enable."
+                        existing.size==6 && existing.all{it.isValid}->"Six disabled rules validated by Google. No switching has been tested."
+                        else->"Partial or invalid set: "+existing.size+" / 6. Review validation issues; do not enable."
                     }
                 }
             }catch(e:TimeoutCancellationException){status.text="Timed out after $changed completed changes. Check cloud status before retrying."}
