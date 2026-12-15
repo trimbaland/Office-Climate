@@ -187,6 +187,9 @@ class OfficeRoutineActivity: ComponentActivity() {
     private fun own(a:Automation,owner:String)=RULES.any{r->a.name=="$PREFIX · $r" && a.description.orEmpty().startsWith("Office Climate disabled lamp-test draft | $owner | $r | ")}
     private fun operation(op:String,plan:RoutinePlan?=null){
         if(work?.isActive==true)return
+        // A cached holiday confirmation must never survive a failed or interrupted cloud check.
+        val wasHoliday=prefs.getBoolean("holidayConfirmed",false)
+        prefs.edit().putBoolean("holidayConfirmed",false).remove("holidayCheckedAt").commit()
         buttons.forEach{it.isEnabled=false};status.text="Checking Google Home…";rows.removeAllViews()
         work=scope.launch{
             var changed=0
@@ -200,6 +203,7 @@ class OfficeRoutineActivity: ComponentActivity() {
                     val structure=client.structures().list().singleOrNull()?:error("Exactly one authorized home is required for this test")
                     val owner=token
                     var existing=structure.automations().first().filter{own(it,owner)}
+                    val expectedIds=existing.map{it.id}.toSet()
                     when(op){
                         "save"->{
                             require(plan!=null)
@@ -224,10 +228,23 @@ class OfficeRoutineActivity: ComponentActivity() {
                             prefs.edit().putString("plan",plan.json()).apply()
                             ClimateProtection.setMinimum(this@OfficeRoutineActivity,plan.minimum)
                         }
-                        "disable"->for(a in existing){a.update{isActive=false};changed++}
+                        "disable"->{
+                            if(expectedIds.isEmpty()){status.text="No Office Climate rules found. Holiday not confirmed. Check your original Google Home routines and plug separately.";return@withTimeout}
+                            for(a in existing){a.update{isActive=false};changed++}
+                        }
                         "delete"->for(a in existing){require(!a.isActive){"Disable the test rules before deleting"};structure.deleteAutomation(a.id);changed++}
                     }
-                    existing=structure.automations().first().filter{own(it,owner)}
+                    existing=withTimeout(20000){
+                        structure.automations().first{all->
+                            val ours=all.filter{own(it,owner)}
+                            when(op){
+                                "disable"->expectedIds.isNotEmpty() && ours.map{it.id}.toSet()==expectedIds && ours.none{it.isActive}
+                                "delete"->ours.isEmpty()
+                                "save"->ours.size==RULES.size && ours.map{it.name}.toSet().size==RULES.size && ours.none{it.isActive} && plan!=null && ours.all{a->RULES.any{r->a.name=="$PREFIX · $r" && a.description==description(owner,r,plan)}}
+                                else->true
+                            }
+                        }.filter{own(it,owner)}
+                    }
                     val report=mutableListOf<String>()
                     for(a in existing.sortedBy{it.name}){
                         val issues=if(a.isValid)"" else "\n"+a.validationIssues.joinToString("\n"){ issue ->
@@ -248,10 +265,13 @@ class OfficeRoutineActivity: ComponentActivity() {
                         }
                     })
                     if(op=="disable"){
-                        val verified=existing.none{it.isActive}
-                        prefs.edit().putBoolean("holidayConfirmed",verified).apply()
+                        val verified=existing.isNotEmpty() && existing.map{it.id}.toSet()==expectedIds && existing.none{it.isActive}
+                        prefs.edit().putBoolean("holidayConfirmed",verified).putLong("holidayCheckedAt",if(verified)System.currentTimeMillis() else 0L).apply()
                         status.text=if(verified)"Holiday: all "+existing.size+" Office Climate rules confirmed disabled. Existing Google Home routines are NOT disabled; turn those off separately. Monitoring continues." else "Holiday incomplete: one or more Office Climate rules still active."
                         return@withTimeout
+                    }
+                    if(op=="check" && wasHoliday && existing.isNotEmpty() && existing.none{it.isActive}){
+                        prefs.edit().putBoolean("holidayConfirmed",true).putLong("holidayCheckedAt",System.currentTimeMillis()).apply()
                     }
                     status.text=when{
                         existing.isEmpty()->"No Office Climate test rules found. Other routines are not shown."
@@ -260,7 +280,7 @@ class OfficeRoutineActivity: ComponentActivity() {
                         else->"Google validated "+existing.count{it.isValid && !it.isActive}+" / 6 disabled rules; "+existing.size+" drafts found. Review issues; do not enable."
                     }
                 }
-            }catch(e:TimeoutCancellationException){status.text="Timed out after $changed completed changes. Check cloud status before retrying."}
+            }catch(e:TimeoutCancellationException){status.text="Cloud readback not confirmed after $changed completed changes. Check cloud status before retrying. No holiday confirmation recorded."}
              catch(e:CancellationException){throw e}
              catch(e:Exception){status.text="Cloud operation stopped after $changed changes: "+(HomeDiagnostics.sanitise(e.message)?:e.javaClass.simpleName)+". Check cloud status before retrying."}
              catch(e:LinkageError){status.text="SDK compatibility error: "+e.javaClass.simpleName}

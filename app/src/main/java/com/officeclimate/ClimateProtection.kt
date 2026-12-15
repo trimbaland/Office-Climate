@@ -19,13 +19,17 @@ object ClimateProtection {
         val raw=try{JSONObject(HomeDashboardStore.json(c))}catch(_:Exception){JSONObject()}
         val t=raw.optDouble("temperature",Double.NaN);val h=raw.optDouble("humidity",Double.NaN)
         val threshold=minimum(c);val checked=raw.optLong("checkedAtMs",0)
-        val stale=checked==0L || System.currentTimeMillis()-checked>45*60*1000L || raw.has("error")
+        val stale=checked<=0L || System.currentTimeMillis()-checked>45*60*1000L || checked>System.currentTimeMillis()+60000L || raw.has("error")
+        val sensorMissing=!t.isFinite() || !h.isFinite()
         val dew=if(t.isFinite()&&h.isFinite()&&h>0&&h<=100){val g=ln(h/100)+17.62*t/(243.12+t);243.12*g/(17.62-g)}else Double.NaN
-        val holiday=c.getSharedPreferences("routine_cloud_v1",Context.MODE_PRIVATE).getBoolean("holidayConfirmed",false)
+        val routine=c.getSharedPreferences("routine_cloud_v1",Context.MODE_PRIVATE)
+        val holiday=routine.getBoolean("holidayConfirmed",false)
+        val holidayCheckedAt=routine.getLong("holidayCheckedAt",0L)
         return JSONObject().put("minimum",threshold).put("stale",stale).put("holidayConfirmed",holiday)
-            .put("cold",t.isFinite()&&t<threshold).put("critical",t.isFinite()&&t<5)
-            .put("humid",h.isFinite()&&h>=70).put("dew",if(dew.isFinite())dew else JSONObject.NULL)
-            .put("plugOn",raw.optString("plug")=="on").toString()
+            .put("holidayCheckedAt",holidayCheckedAt).put("sensorMissing",sensorMissing)
+            .put("cold",!stale&&t.isFinite()&&t<threshold).put("critical",!stale&&t.isFinite()&&t<5)
+            .put("humid",!stale&&h.isFinite()&&h>=70).put("dew",if(!stale&&dew.isFinite())dew else JSONObject.NULL)
+            .put("plugOn",!stale&&raw.optString("plug")=="on").toString()
     }
     fun evaluate(c:Context){
         val s=JSONObject(status(c));val p=prefs(c)
@@ -33,8 +37,9 @@ object ClimateProtection {
         val warning=when{
             s.optBoolean("stale")->"Office sensor readings unavailable or old"
             s.optBoolean("critical")->"Office temperature below 5°C"
+            s.optBoolean("holidayConfirmed")&&s.optBoolean("plugOn")->"Plug is on after app rules were last confirmed disabled"
+            s.optBoolean("sensorMissing")->"Office temperature or humidity reading unavailable"
             s.optBoolean("cold")->"Office temperature below "+minimum(c)+"°C"
-            s.optBoolean("holidayConfirmed")&&s.optBoolean("plugOn")->"Plug is on during confirmed app-rule holiday"
             s.optBoolean("humid")->"Office humidity at or above 70%"
             else->""
         }
