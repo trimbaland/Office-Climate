@@ -154,9 +154,10 @@ class OfficeRoutineActivity: ComponentActivity() {
         }
         fun text(value:String,size:Float=15f)=TextView(this).apply{text=value;textSize=size;setPadding(0,10,0,10);r.addView(this)}
         text("Google Home routines",24f)
-        text("Cloud routine editor · disabled validation only · build "+BuildConfig.VERSION_NAME)
+        text("Consolidated supervised test preview · build "+BuildConfig.VERSION_NAME)
         text("Your existing Google Home routines are not imported or edited. The six heating drafts cannot be enabled in this build. A separate OFF-only supervised lamp test is available below.")
         val plan=try{RoutinePlan.parse(prefs.getString("plan",null)?:intent.getStringExtra("plan")?:"{}")}catch(_:Exception){RoutinePlan.default}
+        text("Saved cloud draft settings (not active heating settings)")
         text("Target temperature (°C)")
         target=EditText(this).apply{inputType=android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL;setSingleLine(true);setText(String.format(Locale.US,"%.1f",plan.target))};r.addView(target)
         text("Minimum outside working hours (°C) · disabled cold-protection test drafts only")
@@ -171,6 +172,7 @@ class OfficeRoutineActivity: ComponentActivity() {
         rows=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL};r.addView(rows)
         fun button(label:String,click:()->Unit)=Button(this).apply{text=label;setOnClickListener{click()};r.addView(this)}
         val check=button("Check cloud status"){operation("check")}
+        text("One-session test: check all six rules, start the supervised lamp shutoff test, observe the result, then end the test and check Holiday. Do not reconnect a heater while any test remains active.")
         val holiday=button("Holiday · disable all Office Climate rules"){operation("disable")}
         val save=button("Save / update disabled drafts"){
             val p=try{readPlan()}catch(_:Exception){status.text="Enter target 16–22°C, minimum 8–16°C at least 1.5°C below target, at least one day, and finish after start.";return@button}
@@ -310,6 +312,7 @@ class OfficeRoutineActivity: ComponentActivity() {
     private fun lampOperation(startTest:Boolean){
         if(work?.isActive==true||lampBusy?.isActive==true)return
         buttons.forEach{it.isEnabled=false};rows.removeAllViews()
+        prefs.edit().putBoolean("holidayConfirmed",false).remove("holidayCheckedAt").commit()
         status.text=if(startTest)"Checking disabled heating drafts and lamp state…" else "Removing temporary lamp rule…"
         lampBusy=scope.launch{
             try{
@@ -326,6 +329,8 @@ class OfficeRoutineActivity: ComponentActivity() {
                     val existing=structure.automations().first().filter{own(it,owner)}
                     require(existing.size==RULES.size&&existing.map{it.name}.toSet().size==RULES.size&&existing.all{it.isValid&&!it.isActive}){"All six heating drafts must be valid and disabled"}
                     val plug=structure.devices().list().filter{it.name=="Office Heater"&&it.has(OnOffPluginUnitDevice)}.singleOrNull()?:error("Unique Office Heater plug not found")
+                    val on=withTimeout(10000){plug.type(OnOffPluginUnitDevice).first().standardTraits.onOff?.onOff}
+                    require(on==true){"Switch the physically connected test lamp on manually, then retry"}
                     val fire=LocalTime.now().plusMinutes(5).withSecond(0).withNano(0)
                     val nonce=UUID.randomUUID().toString()
                     val marker=lampMarker(owner)+nonce+" | "+fire.toString()
