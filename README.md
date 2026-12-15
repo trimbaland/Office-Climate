@@ -28,3 +28,6 @@ Local build: JDK 17, Gradle 8.13, Android platform 36, extract the authorized SD
 
 ## v0.7.1 diagnostic
 Native screen now checks the installed Google Play services version (SDK 1.12 minimum 26.43.32), guards initialization and coroutine errors, and saves local exception types/stack frames without exception messages, credentials or household data. A previous crash report can be copied on next native screen launch; emulator smoke test exercises activity startup without consent or device commands. This is not a confirmed fix for the Samsung crash until runtime testing. Signing remains temporary unless stable secrets supplied; only register the actual certificate for any installed build.
+
+## v0.7.2
+Phone diagnostic NoSuchMethodError in zzbu.invokeSuspend line 5 matched to SDK bytecode invoking Mutex.unlock$default on the interface, whereas v0.7.1 APK defined it only on Mutex$DefaultImpls. Aligns all three coroutine dependencies to 1.11.0 as in Google's v1.12.0 sample app. CI verifies the required method definition in the actual APK before uploading; runtime smoke test still required. No new device commands. Signing still temporary if stable key not supplied.

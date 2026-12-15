@@ -50,9 +50,11 @@ jobs:
           OC_STORE_PASSWORD: ${{ secrets.OFFICE_CLIMATE_STORE_PASSWORD }}
         run: gradle --no-daemon :app:lintDebug :app:assembleDebug
       - run: $ANDROID_HOME/build-tools/36.0.0/apksigner verify --verbose --print-certs app/build/outputs/apk/debug/app-debug.apk
+      - name: Verify missing SDK method exists in packaged APK
+        run: python3 tests/check_sdk_dex.py app/build/outputs/apk/debug/app-debug.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: Office-Climate-v0.7.1-diagnostic
+          name: Office-Climate-v0.7.2
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
       - name: Enable emulator hardware acceleration
