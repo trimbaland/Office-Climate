@@ -34,6 +34,8 @@ internal data class RoutinePlan(val target: Double,val start: Int,val end: Int,v
     val frostHigh=((minimum+1.0)*100).roundToInt().toShort()
     val begins: LocalTime get()=LocalTime.of(start/60,start%60)
     val finishes: LocalTime get()=LocalTime.of(end/60,end%60)
+    // Google's between is inclusive. Exclude the scheduled end second from the work window.
+    val lastWorkingSecond: LocalTime get()=finishes.minusSeconds(1)
     fun json()=JSONObject().put("target",target).put("start",start).put("end",end).put("days",org.json.JSONArray(days)).put("minimum",minimum).toString()
     companion object {
         fun parse(raw: String): RoutinePlan {
@@ -59,7 +61,7 @@ private fun drafts(structure:Structure,sensor:HomeDevice,plug:HomeDevice,p:Routi
                 condition {
                     val day=p.days.map{clock.dayOfWeek equals DayOfWeek.of(it+1)}.reduce{a,b->a or b}
                     expression=(t.measuredValue lessThan p.low.toShort()) and day and
-                        (clock.currentTime greaterThanOrEquals p.begins) and (clock.currentTime lessThan p.finishes)
+                        clock.currentTime.between(p.begins,p.lastWorkingSecond)
                 }
                 action(plug,OnOffPluginUnitDevice){command(OnOff.on())}
             }
@@ -98,7 +100,8 @@ private fun drafts(structure:Structure,sensor:HomeDevice,plug:HomeDevice,p:Routi
                 val t=starter<_>(sensor,TemperatureSensorDevice,TemperatureMeasurement)
                 val clock=stateReader<_>(structure,Time)
                 condition {
-                    val outsideTime=(clock.currentTime lessThan p.begins) or (clock.currentTime greaterThanOrEquals p.finishes)
+                    val after=clock.currentTime.between(p.finishes,LocalTime.of(23,59,59))
+                    val outsideTime=if(p.start==0) after else after or clock.currentTime.between(LocalTime.MIDNIGHT,p.begins.minusSeconds(1))
                     val nonwork=(0..6).filter{it !in p.days}.map{clock.dayOfWeek equals DayOfWeek.of(it+1)}
                     val outside=nonwork.fold(outsideTime){a,b->a or b}
                     expression=(t.measuredValue lessThan p.frostLow) and outside
@@ -112,7 +115,8 @@ private fun drafts(structure:Structure,sensor:HomeDevice,plug:HomeDevice,p:Routi
                 val t=starter<_>(sensor,TemperatureSensorDevice,TemperatureMeasurement)
                 val clock=stateReader<_>(structure,Time)
                 condition {
-                    val outsideTime=(clock.currentTime lessThan p.begins) or (clock.currentTime greaterThanOrEquals p.finishes)
+                    val after=clock.currentTime.between(p.finishes,LocalTime.of(23,59,59))
+                    val outsideTime=if(p.start==0) after else after or clock.currentTime.between(LocalTime.MIDNIGHT,p.begins.minusSeconds(1))
                     val nonwork=(0..6).filter{it !in p.days}.map{clock.dayOfWeek equals DayOfWeek.of(it+1)}
                     val outside=nonwork.fold(outsideTime){a,b->a or b}
                     expression=(t.measuredValue greaterThan p.frostHigh) and outside
@@ -224,10 +228,25 @@ class OfficeRoutineActivity: ComponentActivity() {
                         "delete"->for(a in existing){require(!a.isActive){"Disable the test rules before deleting"};structure.deleteAutomation(a.id);changed++}
                     }
                     existing=structure.automations().first().filter{own(it,owner)}
+                    val report=mutableListOf<String>()
                     for(a in existing.sortedBy{it.name}){
-                        val issues=if(a.isValid)"" else "\n"+a.validationIssues.joinToString("\n"){it.javaClass.simpleName}
-                        rows.addView(TextView(this@OfficeRoutineActivity).apply{text=a.name+"\n"+(if(a.isActive)"ACTIVE" else "Disabled")+" · "+(if(a.isValid)"Google validated" else "Invalid")+issues;textSize=16f;setPadding(0,12,0,12)})
+                        val issues=if(a.isValid)"" else "\n"+a.validationIssues.joinToString("\n"){ issue ->
+                            if(issue is InvalidArgumentsForOperator) {
+                                "Operator: "+issue.operator+"\nActual: "+issue.actual.joinToString(", ")+"\nAllowed: "+issue.candidates.joinToString("; "){it.joinToString(", ")}
+                            } else issue.javaClass.simpleName
+                        }
+                        val line=a.name+"\n"+(if(a.isActive)"ACTIVE" else "Disabled")+" · "+(if(a.isValid)"Google validated" else "Invalid")+issues
+                        report.add(line)
+                        rows.addView(TextView(this@OfficeRoutineActivity).apply{text=line;textSize=16f;setPadding(0,12,0,12)})
                     }
+                    if(report.isNotEmpty()) rows.addView(Button(this@OfficeRoutineActivity).apply {
+                        text="Copy validation report"
+                        setOnClickListener {
+                            val cb=getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                            cb.setPrimaryClip(android.content.ClipData.newPlainText("Office Climate validation", "Build "+BuildConfig.VERSION_NAME+"\n"+report.joinToString("\n\n")))
+                            Toast.makeText(this@OfficeRoutineActivity,"Validation report copied",Toast.LENGTH_SHORT).show()
+                        }
+                    })
                     if(op=="disable"){
                         val verified=existing.none{it.isActive}
                         prefs.edit().putBoolean("holidayConfirmed",verified).apply()
@@ -238,7 +257,7 @@ class OfficeRoutineActivity: ComponentActivity() {
                         existing.isEmpty()->"No Office Climate test rules found. Other routines are not shown."
                         existing.any{it.isActive}->"Active test rule found. Disable it before editing."
                         existing.size==6 && existing.all{it.isValid}->"Six disabled rules validated by Google. No switching has been tested."
-                        else->"Partial or invalid set: "+existing.size+" / 6. Review validation issues; do not enable."
+                        else->"Google validated "+existing.count{it.isValid && !it.isActive}+" / 6 disabled rules; "+existing.size+" drafts found. Review issues; do not enable."
                     }
                 }
             }catch(e:TimeoutCancellationException){status.text="Timed out after $changed completed changes. Check cloud status before retrying."}
