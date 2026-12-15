@@ -92,6 +92,7 @@ jobs:
           target: google_apis
           arch: x86_64
           disable-animations: true
+          emulator-boot-timeout: 900
           script: bash tests/emulator_ab.sh
       - name: Report control runtime results
         if: always()
