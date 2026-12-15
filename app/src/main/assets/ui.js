@@ -25,7 +25,7 @@ function render(){
  const v=value==='—'?NaN:Number(value),goal=d.goal,delta=v-goal;
  $('readingTime').textContent=test?'Simulation':isGoogle&&snapshot.checkedAtMs?new Date(snapshot.checkedAtMs).toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):manual?Observation.date(last.at):checked?snapshot.checkedAt:'Waiting';
  $('temperatureDelta').textContent=!Number.isFinite(v)?'Waiting for a reading':(old||snapshot?.error?'Last reading · ':manual?'Manual · ':'')+(Math.abs(delta)<.05?'At planned target':Math.abs(delta).toFixed(1)+'°C '+(delta<0?'below':'above')+' planned target');
- const pct=x=>Math.max(0,Math.min(100,(x-5)/25*100));
+ const pct=x=>Math.round(Math.max(0,Math.min(100,(x-5)/25*100))*100)/100;
  $('scaleFill').style.width=Number.isFinite(v)?pct(v)+'%':'0%';$('scaleFill').style.visibility=Number.isFinite(v)?'visible':'hidden';$('scaleMarker').style.left=pct(goal)+'%';
  $('temperatureScale').setAttribute('aria-label',Number.isFinite(v)?v.toFixed(1)+'°C on a 5 to 30°C scale; planned target '+goal.toFixed(1)+'°C':'No current temperature reading; planned target '+goal.toFixed(1)+'°C');
  $('room').textContent=value;$('roomLabel').textContent=test?'Simulated temperature':checked?'Last room reading':manual?'Last observed temperature':'Room temperature';
