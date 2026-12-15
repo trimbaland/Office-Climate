@@ -41,10 +41,14 @@ public class MainActivity extends Activity {
   homeSync=new HomeDashboardSync(this);ClimateWidget.refresh(this);
   web.loadUrl("file:///android_asset/index.html");
  }
- @Override protected void onResume(){super.onResume();if(homeSync!=null)homeSync.start();}
- @Override protected void onPause(){if(homeSync!=null)homeSync.stop();super.onPause();}
+ @Override protected void onResume(){super.onResume();if(homeSync!=null)homeSync.start();HomeBackground.INSTANCE.ensure(this);}
+ @Override protected void onPause(){if(homeSync!=null)homeSync.stop();HomeDashboardStore.INSTANCE.restoreWidget(this);super.onPause();}
  @Override protected void onDestroy(){if(homeSync!=null)homeSync.destroy();super.onDestroy();}
  class Bridge {
+  @JavascriptInterface public String backgroundStatus(){return HomeBackground.INSTANCE.status(MainActivity.this);}
+  @JavascriptInterface public void backgroundEnabled(boolean enabled){runOnUiThread(()->HomeBackground.INSTANCE.setAllowed(MainActivity.this,enabled));}
+  @JavascriptInterface public String googleHistory(){return HomeDashboardStore.INSTANCE.history(MainActivity.this);}
+  @JavascriptInterface public void clearGoogleHistory(){HomeDashboardStore.INSTANCE.clearHistory(MainActivity.this);}
   @JavascriptInterface public String googleSnapshot(){return homeSync==null?"{}":homeSync.snapshot();}
   @JavascriptInterface public void refreshGoogle(){runOnUiThread(()->{if(homeSync!=null)homeSync.refreshNow();});}
   @JavascriptInterface public void snapshot(String value){if(value==null||value.length()>512)return;try{JSONObject data=new JSONObject(value);if("offline".equals(data.optString("source"))&&new JSONObject(homeSync==null?"{}":homeSync.snapshot()).optBoolean("ok"))return;android.content.SharedPreferences.Editor edit=getSharedPreferences("widget",0).edit();for(String key:new String[]{"value","status","target","mode","cost","source"}){String v=data.optString(key,"—");edit.putString(key,v.length()>30?v.substring(0,30):v);}edit.putLong("checked_at",data.optLong("checkedAtMs",0));edit.putLong("saved_at",System.currentTimeMillis()).apply();runOnUiThread(()->ClimateWidget.refresh(MainActivity.this));}catch(Exception ignored){}}

@@ -8,28 +8,52 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
+import org.json.JSONArray
 
 internal object HomeDashboardStore {
     private fun prefs(c: Context) = c.getSharedPreferences("google_home_snapshot", Context.MODE_PRIVATE)
     fun enabled(c: Context) = prefs(c).getBoolean("enabled", false)
-    fun enable(c: Context) { prefs(c).edit().putBoolean("enabled", true).apply() }
+    fun enable(c: Context) { prefs(c).edit().putBoolean("enabled", true).apply(); HomeBackground.ensure(c) }
+    fun history(c: Context): String = prefs(c).getString("history", "[]") ?: "[]"
+    @Synchronized fun clearHistory(c: Context) { prefs(c).edit().remove("history").commit() }
     fun json(c: Context): String = prefs(c).getString("snapshot", "{}") ?: "{}"
-    fun save(c: Context, value: JSONObject) {
-        prefs(c).edit().putString("snapshot", value.toString()).apply()
+    @Synchronized fun save(c: Context, value: JSONObject) {
+        val edit = prefs(c).edit().putString("snapshot", value.toString())
+        val at = value.optLong("checkedAtMs",0)
+        val t = value.optDouble("temperature",Double.NaN)
+        if (value.optBoolean("ok") && at>0 && t.isFinite() && t in -40.0..85.0) {
+            val old = try { JSONArray(history(c)) } catch (_: Exception) { JSONArray() }
+            val previous = old.optJSONObject(old.length()-1)?.optLong("at",0) ?: 0
+            if (previous == 0L || at-previous>=900000L) {
+                val next = JSONArray()
+                for (i in maxOf(0,old.length()-499) until old.length()) next.put(old.get(i))
+                next.put(JSONObject().put("temp",t).put("hum",value.opt("humidity") ?: JSONObject.NULL)
+                    .put("plug",value.optString("plug","unknown")).put("at",at).put("source","google"))
+                edit.putString("history",next.toString())
+            }
+        }
+        edit.apply()
+        updateWidget(c,value)
+    }
+    fun restoreWidget(c: Context) {
+        val value = try { JSONObject(json(c)) } catch (_: Exception) { JSONObject() }
+        if (value.optBoolean("ok")) updateWidget(c,value,true)
+    }
+    private fun updateWidget(c: Context, value: JSONObject, force: Boolean = false) {
         // Dashboard WebView owns plan/simulation state; native values update its cache.
         val w = c.getSharedPreferences("widget", Context.MODE_PRIVATE)
         val checked = value.optLong("checkedAtMs", 0)
-        if (value.optBoolean("ok") && checked > 0 && w.getString("source","") != "test") {
+        if (value.optBoolean("ok") && checked > 0 && (force || w.getString("source","") != "test")) {
             val temp = if (value.isNull("temperature")) "—" else String.format(java.util.Locale.UK,"%.1f°C",value.optDouble("temperature"))
             val plug = value.optString("plug","unknown")
             val hum = if (value.isNull("humidity")) "—%" else String.format(java.util.Locale.UK,"%.0f%%",value.optDouble("humidity"))
             w.edit().putString("source","google").putString("value",temp)
-                .putString("status",hum+" · plug "+plug).putLong("checked_at",checked)
+                .putString("status",if(value.has("error")) "Refresh failed" else hum+" · plug "+plug).putLong("checked_at",checked)
                 .putLong("saved_at",System.currentTimeMillis()).apply()
             ClimateWidget.refresh(c)
         }
     }
-    fun failure(c: Context, reason: String) {
+    @Synchronized fun failure(c: Context, reason: String) {
         val old = try { JSONObject(json(c)) } catch (_: Exception) { JSONObject() }
         old.put("error",reason).put("attemptAtMs",System.currentTimeMillis())
         prefs(c).edit().putString("snapshot",old.toString()).apply()

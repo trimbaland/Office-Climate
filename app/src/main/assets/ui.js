@@ -72,7 +72,7 @@ function paintGoogle(){let count=checks.filter(k=>googleChecks[k]).length;$('goo
 for(const k of checks){$(k).checked=googleChecks[k];$(k).onchange=()=>{googleChecks[k]=$(k).checked;paintGoogle()};}
 for(const b of document.querySelectorAll('[data-launch]'))b.onclick=()=>{if(window.AndroidClimate?.openSetupApp)window.AndroidClimate.openSetupApp(b.dataset.launch);else $('googleProgress').textContent='Open the corresponding app on Android.';};
 function renderObservations(){
- const host=$('observations');host.replaceChildren();host.hidden=test;$('clearObservations').hidden=test||!observed.length;
+ const host=$('observations');host.replaceChildren();host.hidden=test;$('clearObservations').hidden=test||!observed.length;$('clearGoogleHistory').hidden=test||!googleHistory.length;
  if(test)return;
  for(const p of [...observed,...googleHistory].sort((a,b)=>a.at-b.at).slice(-12).reverse()){const row=document.createElement('div');row.className='row observation';const a=document.createElement('strong');a.textContent=p.temp.toFixed(1)+'°C';const b=document.createElement('span');b.className='small';b.textContent=(p.source==='google'?'Google Home · ':'Manual · ')+Observation.date(p.at)+(p.hum===null?'':' · '+p.hum+'%')+(p.plug==='unknown'?'':' · plug '+p.plug);row.append(a,b);host.append(row);}
 }
@@ -83,13 +83,18 @@ $('confirmTests').onclick=()=>{if(!confirm('Confirm both devices are linked and 
 $('signingInfo').onclick=()=>{if(window.AndroidClimate?.signingInfo)window.AndroidClimate.signingInfo();};
 $('nativeHome').onclick=()=>{if(window.AndroidClimate?.nativeHome)window.AndroidClimate.nativeHome()};
 let lastGoogleRender='';
+function mergeNativeHistory(){try{const raw=JSON.parse(window.AndroidClimate?.googleHistory?.()||'[]');const combined=Observation.clean([...googleHistory,...raw]);const unique=new Map();for(const x of combined)unique.set(x.at,{...x,source:'google'});const next=[...unique.values()].slice(-500);const changed=JSON.stringify(next)!==JSON.stringify(googleHistory);googleHistory=next;return changed}catch{return false}}
+function paintBackground(){try{const b=JSON.parse(window.AndroidClimate?.backgroundStatus?.()||'{}');$('backgroundEnabled').checked=b.enabled!==false;$('backgroundStatus').textContent=(b.enabled===false?'Paused':b.scheduled?'Scheduled · approximately every 15 min':b.scheduleFailed?'Could not schedule':'Waiting for Google Home access')+(b.lastAttempt?' · Last attempt '+Observation.date(b.lastAttempt):'')+(b.lastSuccess?' · Last success '+Observation.date(b.lastSuccess):'')+(b.result?' · '+b.result:'');}catch{}}
+$('backgroundEnabled').onchange=()=>{window.AndroidClimate?.backgroundEnabled?.($('backgroundEnabled').checked);paintBackground()};
+$('clearGoogleHistory').onclick=()=>{if(confirm('Delete saved Google Home temperature history?')){window.AndroidClimate?.clearGoogleHistory?.();googleHistory=[];lastGoogleRender='';render();}};
 function readGoogle(){
  if(test)return;
+ const historyChanged=mergeNativeHistory();paintBackground();
  let raw=null,next=null;try{raw=JSON.parse(window.AndroidClimate?.googleSnapshot()||'{}');next=GoogleSnapshot.parse(raw)}catch{}
  if(next){
   const marker=JSON.stringify([next,GoogleSnapshot.stale(next)]);
-  if(marker!==lastGoogleRender||snapshot?.source!=='google'){lastGoogleRender=marker;snapshot=next;googleHistory=GoogleSnapshot.append(googleHistory,next);render();}
- }else if(raw?.error&&!snapshot){$('reason').textContent=raw.error+' · check Google Home in Settings';}
+  if(historyChanged||marker!==lastGoogleRender||snapshot?.source!=='google'){lastGoogleRender=marker;snapshot=next;googleHistory=GoogleSnapshot.append(googleHistory,next);render();}
+ }else {if(historyChanged)render();if(raw?.error&&!snapshot)$('reason').textContent=raw.error+' · check Google Home in Settings';}
 }
 $('refreshGoogle').onclick=()=>{if(window.AndroidClimate?.refreshGoogle){window.AndroidClimate.refreshGoogle();$('reason').textContent='Requesting Google Home snapshot…';}else $('reason').textContent='Available in the Android app.';};
 paintGoogle();go('home');render();readGoogle();
