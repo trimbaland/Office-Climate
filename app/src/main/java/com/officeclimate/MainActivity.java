@@ -43,6 +43,7 @@ public class MainActivity extends Activity {
  class Bridge {
   @JavascriptInterface public void snapshot(String value){if(value==null||value.length()>512)return;try{JSONObject data=new JSONObject(value);android.content.SharedPreferences.Editor edit=getSharedPreferences("widget",0).edit();for(String key:new String[]{"value","status","target","mode","cost","source"}){String v=data.optString(key,"—");edit.putString(key,v.length()>30?v.substring(0,30):v);}edit.putLong("saved_at",System.currentTimeMillis()).apply();runOnUiThread(()->ClimateWidget.refresh(MainActivity.this));}catch(Exception ignored){}}
   @JavascriptInterface public void openSetupApp(String name){runOnUiThread(()->launchSetup(name));}
+  @JavascriptInterface public void nativeHome(){runOnUiThread(()->startActivity(new android.content.Intent(MainActivity.this,HomeConnectionActivity.class)));}
   @JavascriptInterface public void signingInfo(){runOnUiThread(()->showSigningInfo());}
   @JavascriptInterface public void connect(){runOnUiThread(()->connectionDialog());}
  }

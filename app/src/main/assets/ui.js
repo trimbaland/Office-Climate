@@ -79,4 +79,5 @@ $('clearObservations').onclick=()=>{if(confirm('Delete all manually logged obser
 for(const k of routineChecks){$(k).checked=routineFlags[k];$(k).onchange=()=>{routineFlags[k]=$(k).checked;render();};}
 $('confirmTests').onclick=()=>{if(!confirm('Confirm both devices are linked and all three routines worked with a lamp, not a heater?'))return;for(const k of checks){googleChecks[k]=true;$(k).checked=true;}for(const k of routineChecks){routineFlags[k]=true;$(k).checked=true;}paintGoogle();$('testConfirmMessage').textContent='Recorded your lamp-test confirmation. No routine has been changed.';render();};
 $('signingInfo').onclick=()=>{if(window.AndroidClimate?.signingInfo)window.AndroidClimate.signingInfo();};
+$('nativeHome').onclick=()=>{if(window.AndroidClimate?.nativeHome)window.AndroidClimate.nativeHome()};
 paintGoogle();go('home');render();

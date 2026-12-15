@@ -2,6 +2,7 @@
  <uses-permission android:name="android.permission.INTERNET"/>
  <queries><package android:name="com.google.android.apps.chromecast.app"/><package android:name="com.tplink.iot"/><package android:name="com.tuya.smartlife"/></queries>
  <application android:label="Office Climate" android:theme="@android:style/Theme.Material.NoActionBar" android:allowBackup="false" android:usesCleartextTraffic="false" android:icon="@drawable/ic_climate">
+  <activity android:name=".HomeConnectionActivity" android:exported="false"/>
   <activity android:name=".MainActivity" android:exported="true"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity>
   <receiver android:name=".ClimateWidget" android:label="Pocket · 2×2" android:exported="false"><intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter><meta-data android:name="android.appwidget.provider" android:resource="@xml/climate_widget"/></receiver>
   <receiver android:name=".WideWidget" android:label="Strip · 4×1" android:exported="false"><intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter><meta-data android:name="android.appwidget.provider" android:resource="@xml/climate_widget_wide"/></receiver>

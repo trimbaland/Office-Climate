@@ -1,9 +1,9 @@
 name: Office Climate Android
-on: [push, workflow_dispatch]
+on: workflow_dispatch
 permissions:
   contents: read
 jobs:
-  apk:
+  sdk-preview:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -13,28 +13,42 @@ jobs:
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.9'
+          gradle-version: '8.13'
       - uses: android-actions/setup-android@v3
         with:
-          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
-      - name: Verify or install Android SDK
-        shell: bash
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
+      - name: Verify authorized private SDK build input
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          set -e
-          echo "Android SDK: $ANDROID_HOME"
-          if [ ! -f "$ANDROID_HOME/platforms/android-35/android.jar" ] || [ ! -x "$ANDROID_HOME/build-tools/35.0.0/apksigner" ]; then
-            SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-            if [ ! -x "$SDKMANAGER" ]; then SDKMANAGER="$(command -v sdkmanager)"; fi
-            (yes || true) | "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --licenses >/dev/null
-            "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --install 'platforms;android-35' 'build-tools;35.0.0'
-          fi
-          test -f "$ANDROID_HOME/platforms/android-35/android.jar"
-          test -x "$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          set -euo pipefail
+          mkdir -p "${RUNNER_TEMP}/oc-sdk" home-sdk
+          gh release download office-climate-sdk-input --pattern home.android.sdk_1_12_0.zip --dir "${RUNNER_TEMP}/oc-sdk"
+          unzip -q "${RUNNER_TEMP}/oc-sdk/home.android.sdk_1_12_0.zip" -d home-sdk
+          for module in play-services-home play-services-home-types; do
+            test -f "home-sdk/com/google/android/gms/$module/17.12.0/$module-17.12.0.aar"
+          done
+      - name: Restore private development signing key
+        env:
+          KEY_B64: ${{ secrets.OFFICE_CLIMATE_KEYSTORE_B64 }}
+          OC_STORE_PASSWORD: ${{ secrets.OFFICE_CLIMATE_STORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "$KEY_B64" && test -n "$OC_STORE_PASSWORD" || { echo "::error::Stable signing secrets are required."; exit 1; }
+          umask 077
+          printf '%s' "$KEY_B64" | base64 --decode > "${RUNNER_TEMP}/oc-signing.p12"
       - run: node --test tests/*.test.js
-      - run: gradle --no-daemon :app:lintDebug :app:assembleDebug
-      - run: $ANDROID_HOME/build-tools/35.0.0/apksigner verify --verbose app/build/outputs/apk/debug/app-debug.apk
+      - name: Compile and sign SDK preview
+        env:
+          OC_KEYSTORE: ${{ runner.temp }}/oc-signing.p12
+          OC_STORE_PASSWORD: ${{ secrets.OFFICE_CLIMATE_STORE_PASSWORD }}
+        run: gradle --no-daemon :app:lintDebug :app:assembleDebug
+      - run: $ANDROID_HOME/build-tools/36.0.0/apksigner verify --verbose --print-certs app/build/outputs/apk/debug/app-debug.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: Office-Climate-v0.6
+          name: Office-Climate-v0.7-sdk-preview
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+      - name: Remove private build inputs
+        if: always()
+        run: rm -rf home-sdk "${RUNNER_TEMP}/oc-sdk" "${RUNNER_TEMP}/oc-signing.p12"

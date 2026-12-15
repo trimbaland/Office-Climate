@@ -1,0 +1,4 @@
+const test=require('node:test'),a=require('node:assert/strict'),fs=require('node:fs');
+const k=fs.readFileSync('app/src/main/java/com/officeclimate/HomeConnectionActivity.kt','utf8');
+test('native SDK screen is read-only',()=>{for(const x of ['requestPermissions()','homeClient.devices().list()','TemperatureMeasurement','RelativeHumidityMeasurement','OnOffPluginUnitDevice'])a.ok(k.includes(x));for(const x of ['.on()','.off()','.toggle()','createAutomation','turn_on'])a.ok(!k.includes(x));});
+test('local SDK modules pinned; binaries and key ignored',()=>{const b=fs.readFileSync('app/build.gradle','utf8'),g=fs.readFileSync('.gitignore','utf8');a.ok(b.includes('play-services-home:17.12.0'));a.ok(b.includes('play-services-home-types:17.12.0'));a.ok(g.includes('home-sdk/'));a.ok(g.includes('*.p12'));});

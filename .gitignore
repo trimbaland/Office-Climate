@@ -2,3 +2,10 @@
 .gradle/
 local.properties
 *.apk
+
+home-sdk/
+*.keystore
+*.jks
+*.p12
+*.pfx
+home.android.sdk_*.zip
