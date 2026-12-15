@@ -145,15 +145,15 @@ class OfficeRoutineActivity: ComponentActivity() {
     private val token:String get()=prefs.getString("owner",null)?:UUID.randomUUID().toString().also{prefs.edit().putString("owner",it).commit()}
     override fun onCreate(savedInstanceState:Bundle?) {
         super.onCreate(savedInstanceState)
-        val r=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(32,32,32,32)}
+        val r=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(32,32,32,32);setBackgroundColor(android.graphics.Color.parseColor("#141927"))}
         val scroll=ScrollView(this);scroll.addView(r);setContentView(scroll)
         if(android.os.Build.VERSION.SDK_INT>=30){
             window.setDecorFitsSystemWindows(false)
             scroll.setOnApplyWindowInsetsListener{v,i->val b=i.getInsets(android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.displayCutout());v.setPadding(b.left,b.top,b.right,b.bottom);android.view.WindowInsets.CONSUMED}
             scroll.requestApplyInsets()
         }
-        fun text(value:String,size:Float=15f)=TextView(this).apply{text=value;textSize=size;setPadding(0,10,0,10);r.addView(this)}
-        text("Google Home routines",24f)
+        fun text(value:String,size:Float=15f)=TextView(this).apply{text=value;textSize=size;setTextColor(android.graphics.Color.parseColor(if(size>=24f)"#F5F7FF" else "#BDCBDF"));setPadding(0,10,0,10);r.addView(this)}
+        text("✦  Office routine",24f)
         text("Consolidated supervised test preview · build "+BuildConfig.VERSION_NAME)
         text("Your existing Google Home routines are not imported or edited. The six heating drafts cannot be enabled in this build. A separate OFF-only supervised lamp test is available below.")
         val plan=try{RoutinePlan.parse(prefs.getString("plan",null)?:intent.getStringExtra("plan")?:"{}")}catch(_:Exception){RoutinePlan.default}
@@ -163,14 +163,20 @@ class OfficeRoutineActivity: ComponentActivity() {
         text("Minimum outside working hours (°C) · disabled cold-protection test drafts only")
         minimum=EditText(this).apply{inputType=android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL;setSingleLine(true);setText(String.format(Locale.US,"%.1f",plan.minimum))};r.addView(minimum)
         text("Working days")
-        days=listOf("Mon","Tue","Wed","Thu","Fri","Sat","Sun").mapIndexed{i,n->CheckBox(this).apply{text=n;isChecked=i in plan.days;r.addView(this)}}
-        text("Start")
-        start=TimePicker(this).apply{setIs24HourView(true);hour=plan.start/60;minute=plan.start%60};r.addView(start)
-        text("Finish")
-        end=TimePicker(this).apply{setIs24HourView(true);hour=plan.end/60;minute=plan.end%60};r.addView(end)
+        val dayRows=listOf(LinearLayout(this),LinearLayout(this));dayRows.forEach{it.orientation=LinearLayout.HORIZONTAL;r.addView(it)}
+        days=listOf("Mon","Tue","Wed","Thu","Fri","Sat","Sun").mapIndexed{i,n->CheckBox(this).apply{text=n;isChecked=i in plan.days;setTextColor(android.graphics.Color.parseColor("#BDCBDF"));dayRows[if(i<4)0 else 1].addView(this)}}
+        fun compactTime(label:String,minutes:Int):TimePicker{
+            val picker=TimePicker(this).apply{setIs24HourView(true);hour=minutes/60;minute=minutes%60}
+            val b=Button(this)
+            fun update(){b.text=String.format(Locale.UK,"%s  %02d:%02d",label,picker.hour,picker.minute)}
+            update();b.setOnClickListener{android.app.TimePickerDialog(this,{_,h,m->picker.hour=h;picker.minute=m;update()},picker.hour,picker.minute,true).show()};r.addView(b)
+            return picker
+        }
+        start=compactTime("Start",plan.start)
+        end=compactTime("Finish",plan.end)
         status=text("Check cloud status or save disabled drafts.")
         rows=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL};r.addView(rows)
-        fun button(label:String,click:()->Unit)=Button(this).apply{text=label;setOnClickListener{click()};r.addView(this)}
+        fun button(label:String,click:()->Unit)=Button(this).apply{text=label;isAllCaps=false;setTextColor(android.graphics.Color.parseColor("#E5EDFF"));backgroundTintList=android.content.res.ColorStateList.valueOf(android.graphics.Color.parseColor("#303D54"));setOnClickListener{click()};r.addView(this)}
         val check=button("Check cloud status"){operation("check")}
         text("One-session test: check all six rules, start the supervised lamp shutoff test, observe the result, then end the test and check Holiday. Do not reconnect a heater while any test remains active.")
         val holiday=button("Holiday · disable all Office Climate rules"){operation("disable")}

@@ -21,6 +21,13 @@ function render(){
  const hum=checked&&snapshot.humidity!=null&&snapshot.humidity!==''&&Number.isFinite(Number(snapshot.humidity))&&Number(snapshot.humidity)>=0&&Number(snapshot.humidity)<=100;
  const value=test?(d.fault?'—':s.temp.toFixed(1)):valid?Number(snapshot.temperature).toFixed(1):manual?last.temp.toFixed(1):'—';
  const state=test?(d.fault?'Sensor unavailable':c.holiday?'Holiday':d.heat?'Heating':d.allowed?'Holding':s.mode==='off'?'Off':'Standby'):checked?(isGoogle?(old?'Cached reading':'Google Home'):'Read-only check'):manual?'Manual reading':confirmed?'Routines tested':'Not connected';
+ document.body.classList.toggle('simulating',test);
+ const v=value==='—'?NaN:Number(value),goal=d.goal,delta=v-goal;
+ $('readingTime').textContent=test?'Simulation':isGoogle&&snapshot.checkedAtMs?new Date(snapshot.checkedAtMs).toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):manual?Observation.date(last.at):checked?snapshot.checkedAt:'Waiting';
+ $('temperatureDelta').textContent=!Number.isFinite(v)?'Waiting for a reading':(old||snapshot?.error?'Last reading · ':manual?'Manual · ':'')+(Math.abs(delta)<.05?'At planned target':Math.abs(delta).toFixed(1)+'°C '+(delta<0?'below':'above')+' planned target');
+ const pct=x=>Math.max(0,Math.min(100,(x-5)/25*100));
+ $('scaleFill').style.width=Number.isFinite(v)?pct(v)+'%':'0%';$('scaleFill').style.visibility=Number.isFinite(v)?'visible':'hidden';$('scaleMarker').style.left=pct(goal)+'%';
+ $('temperatureScale').setAttribute('aria-label',Number.isFinite(v)?v.toFixed(1)+'°C on a 5 to 30°C scale; planned target '+goal.toFixed(1)+'°C':'No current temperature reading; planned target '+goal.toFixed(1)+'°C');
  $('room').textContent=value;$('roomLabel').textContent=test?'Simulated temperature':checked?'Last room reading':manual?'Last observed temperature':'Room temperature';
  $('status').textContent=state;$('status').className='state'+(test&&d.heat?' warm':checked&&!old?' ok':'');
  $('reason').textContent=test?'Test only · no physical output':checked?(isGoogle?(snapshot.error?'Refresh failed · last checked ':old?'Cached · last checked ':'Google Home · checked ')+snapshot.checkedAt+' · SDK snapshot':'Snapshot checked '+snapshot.checkedAt+' · not live'):manual?'Manually logged '+Observation.date(last.at)+' · not live':confirmed?'Google Home routines confirmed by you · no live feed':'Waiting for your thermometer';
@@ -81,7 +88,7 @@ $('clearObservations').onclick=()=>{if(confirm('Delete all manually logged obser
 for(const k of routineChecks){$(k).checked=routineFlags[k];$(k).onchange=()=>{routineFlags[k]=$(k).checked;render();};}
 $('confirmTests').onclick=()=>{if(!confirm('Confirm both devices are linked and all three routines worked with a lamp, not a heater?'))return;for(const k of checks){googleChecks[k]=true;$(k).checked=true;}for(const k of routineChecks){routineFlags[k]=true;$(k).checked=true;}paintGoogle();$('testConfirmMessage').textContent='Recorded your lamp-test confirmation. No routine has been changed.';render();};
 $('signingInfo').onclick=()=>{if(window.AndroidClimate?.signingInfo)window.AndroidClimate.signingInfo();};
-function paintProtection(){try{const p=JSON.parse(window.AndroidClimate?.protectionStatus?.()||'{}');if(Number.isFinite(p.minimum)&&document.activeElement!==$('minimumProtection'))$('minimumProtection').value=p.minimum;const flags=[];if(p.stale)flags.push('Sensor readings old or unavailable');else {if(p.critical)flags.push('Critical cold');else if(p.cold)flags.push('Below minimum');if(p.humid)flags.push('High humidity');if(p.sensorMissing)flags.push('Temperature or humidity unavailable');}if(p.holidayConfirmed)flags.push('App rules last confirmed disabled '+(p.holidayCheckedAt?Observation.date(p.holidayCheckedAt):'(time unknown)')+'; check original routines and plug');$('protectionStatus').textContent=flags.join(' · ')||'Monitoring';$('dewPoint').textContent=Number.isFinite(p.dew)?p.dew.toFixed(1)+'°C (condensation possible on colder surfaces)':'—';}catch{}}
+function paintProtection(){try{const p=JSON.parse(window.AndroidClimate?.protectionStatus?.()||'{}');if(Number.isFinite(p.minimum)&&document.activeElement!==$('minimumProtection'))$('minimumProtection').value=p.minimum;const flags=[];if(p.stale)flags.push('Sensor readings old or unavailable');else {if(p.critical)flags.push('Critical cold');else if(p.cold)flags.push('Below minimum');if(p.humid)flags.push('High humidity');if(p.sensorMissing)flags.push('Temperature or humidity unavailable');}if(p.holidayConfirmed)flags.push('App rules last confirmed disabled '+(p.holidayCheckedAt?Observation.date(p.holidayCheckedAt):'(time unknown)')+'; check original routines and plug');$('protectionStatus').textContent=flags.join(' · ')||'Monitoring';$('homeProtection').textContent=flags.length?flags.join(' · '):'Monitoring · '+(Number.isFinite(p.minimum)?p.minimum+'°C minimum warning':'minimum warning');$('dewPoint').textContent=Number.isFinite(p.dew)?p.dew.toFixed(1)+'°C (condensation possible on colder surfaces)':'—';}catch{}}
 $('minimumProtection').onchange=()=>{const n=Number($('minimumProtection').value);if(Number.isFinite(n)&&n>=8&&n<=16)window.AndroidClimate?.setProtectionMinimum?.(n);paintProtection()};
 $('protectionNotifications').onclick=()=>window.AndroidClimate?.protectionNotifications?.();
 $('holidayRules').onclick=()=>{if(!test)window.AndroidClimate?.holidayRules?.()};
@@ -102,7 +109,7 @@ function readGoogle(){
  }else {if(historyChanged)render();if(raw?.error&&!snapshot)$('reason').textContent=raw.error+' · check Google Home in Settings';}
 }
 $('refreshGoogle').onclick=()=>{if(window.AndroidClimate?.refreshGoogle){window.AndroidClimate.refreshGoogle();$('reason').textContent='Requesting Google Home snapshot…';}else $('reason').textContent='Available in the Android app.';};
-paintGoogle();go('home');render();readGoogle();
+$('setup').insertBefore($('climateSettings'),$('setup').children[1]);$('history').insertBefore($('recentReadings'),$('history').children[1]);paintGoogle();go('home');render();readGoogle();
 setInterval(()=>{if(!document.hidden&&!test)readGoogle()},5000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!test)readGoogle()});
 
