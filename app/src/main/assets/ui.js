@@ -109,7 +109,7 @@ function readGoogle(){
  }else {if(historyChanged)render();if(raw?.error&&!snapshot)$('reason').textContent=raw.error+' · check Google Home in Settings';}
 }
 $('refreshGoogle').onclick=()=>{if(window.AndroidClimate?.refreshGoogle){window.AndroidClimate.refreshGoogle();$('reason').textContent='Requesting Google Home snapshot…';}else $('reason').textContent='Available in the Android app.';};
-$('setup').insertBefore($('climateSettings'),$('setup').children[1]);$('history').insertBefore($('recentReadings'),$('history').children[1]);paintGoogle();go('home');render();readGoogle();
+paintGoogle();go('home');render();readGoogle();
 setInterval(()=>{if(!document.hidden&&!test)readGoogle()},5000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!test)readGoogle()});
 
