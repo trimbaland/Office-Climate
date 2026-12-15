@@ -31,3 +31,9 @@ Native screen now checks the installed Google Play services version (SDK 1.12 mi
 
 ## v0.7.2
 Phone diagnostic NoSuchMethodError in zzbu.invokeSuspend line 5 matched to SDK bytecode invoking Mutex.unlock$default on the interface, whereas v0.7.1 APK defined it only on Mutex$DefaultImpls. Aligns all three coroutine dependencies to 1.11.0 as in Google's v1.12.0 sample app. CI verifies the required method definition in the actual APK before uploading; runtime smoke test still required. No new device commands. Signing still temporary if stable key not supplied.
+
+## v0.7.3 (branch claude/sdk-linkage-v073)
+Root cause and evidence are in INVESTIGATION.md. Summary: Google Home SDK 17.12.0 calls static interface methods (Mutex.unlock$default, Job.cancel$default) that exist only in kotlinx-coroutines builds compiled with Kotlin 2.2+ jvm-default (1.11.0+); its POM under-declares coroutines 1.7.3. v0.7.2's dependency change was the correct fix. The "same" failure reported against v0.7.2 carries coroutines 1.10.2 line numbers (CoroutineScheduler.kt:820), so it came from a 1.10.2 build: a stale persisted report or an install that never replaced v0.7.1 (CI keys change every run without signing secrets, so Android refuses the update).
+- Diagnostics now include exception messages (sanitised), app version/build SHA/time, device, Play services, and a live coroutine-ABI probe; reports from older builds are discarded.
+- The native screen refuses to start the SDK if the ABI is missing instead of crashing.
+- CI: whole-APK linkage check, negative control (coroutines 1.10.2 must fail), and emulator runtime A/B tests that start the real HomeClient.

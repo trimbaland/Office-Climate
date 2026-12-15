@@ -48,6 +48,11 @@ class HomeConnectionActivity : ComponentActivity() {
         }
         root.addView(TextView(this).apply { text = "Google Home connection"; textSize = 24f })
         root.addView(TextView(this).apply { text = "Read-only device discovery. Your existing routines remain unchanged. Values are SDK snapshots and may be delayed." })
+        root.addView(TextView(this).apply {
+            text = "Build " + BuildConfig.VERSION_NAME + " (" + BuildConfig.VERSION_CODE + ") · " + BuildConfig.GIT_SHA.take(7) +
+                " · coroutine ABI " + (if (SdkRuntimeProbe.missing() == null) "OK" else "MISSING")
+            textSize = 12f; setPadding(0,8,0,0)
+        })
         status = TextView(this).apply { text = "Starting SDK…"; textSize = 16f; setPadding(0,20,0,12) }; root.addView(status)
         connect = Button(this).apply { text = "Authorize Google Home"; isEnabled = false }; root.addView(connect)
         refresh = Button(this).apply { text = "Find devices / refresh snapshot"; isEnabled = false }; root.addView(refresh)
@@ -56,7 +61,7 @@ class HomeConnectionActivity : ComponentActivity() {
         val diagnostic = Button(this).apply { text = "Copy diagnostic"; visibility = android.view.View.GONE }; root.addView(diagnostic)
         fun fail(where: String, e: Throwable) {
             val report = HomeDiagnostics.record(this, where, e)
-            status.text = "Google Home initialization failed at: " + where + "\n" + e.javaClass.simpleName + "\nTap Copy diagnostic to share the technical report."
+            status.text = "Google Home initialization failed at: " + where + "\n" + e.javaClass.simpleName + ": " + (HomeDiagnostics.sanitise(e.message) ?: "") + "\nTap Copy diagnostic to share the technical report."
             diagnostic.visibility = android.view.View.VISIBLE
             diagnostic.setOnClickListener {
                 val cb = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
@@ -74,6 +79,12 @@ class HomeConnectionActivity : ComponentActivity() {
                     try { startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://play.google.com/store/apps/details?id=com.google.android.gms"))) }
                     catch (_: Exception) { Toast.makeText(this@HomeConnectionActivity,"Open Google Play Store manually",Toast.LENGTH_LONG).show() }
                 } })
+                return
+            }
+            phase = "Check SDK coroutine ABI"; HomeDiagnostics.stage(phase)
+            SdkRuntimeProbe.missing()?.let { missing ->
+                // Refuse to start the SDK rather than let its background coroutine crash the process.
+                fail(phase, IllegalStateException("Packaged kotlinx-coroutines is incompatible with Google Home SDK 17.12.0: $missing"))
                 return
             }
             phase = "Create coroutine scope"; HomeDiagnostics.stage(phase)
