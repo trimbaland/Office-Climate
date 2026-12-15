@@ -46,6 +46,8 @@ internal data class RoutinePlan(val target: Double,val start: Int,val end: Int,v
     }
 }
 private const val PREFIX="Office Climate test"
+private const val LAMP_TEST="Office Climate test · Supervised lamp shutoff"
+private fun lampMarker(owner:String)="Office Climate temporary OFF-only lamp test | $owner | "
 private val RULES=listOf("Low temperature","Start of day","High temperature","End of day","Cold protection low","Cold protection high")
 private fun description(token:String,rule:String,p:RoutinePlan) =
     "Office Climate disabled lamp-test draft | $token | $rule | "+p.json()
@@ -138,6 +140,7 @@ class OfficeRoutineActivity: ComponentActivity() {
     private lateinit var start:TimePicker
     private lateinit var end:TimePicker
     private lateinit var days:List<CheckBox>
+    private var lampBusy:Job?=null
     private val prefs get()=getSharedPreferences("routine_cloud_v1",MODE_PRIVATE)
     private val token:String get()=prefs.getString("owner",null)?:UUID.randomUUID().toString().also{prefs.edit().putString("owner",it).commit()}
     override fun onCreate(savedInstanceState:Bundle?) {
@@ -152,7 +155,7 @@ class OfficeRoutineActivity: ComponentActivity() {
         fun text(value:String,size:Float=15f)=TextView(this).apply{text=value;textSize=size;setPadding(0,10,0,10);r.addView(this)}
         text("Google Home routines",24f)
         text("Cloud routine editor · disabled validation only · build "+BuildConfig.VERSION_NAME)
-        text("Your existing Google Home routines are not imported or edited. Unplug any heater and connect a small lamp before saving test drafts. This build cannot enable or execute routines.")
+        text("Your existing Google Home routines are not imported or edited. The six heating drafts cannot be enabled in this build. A separate OFF-only supervised lamp test is available below.")
         val plan=try{RoutinePlan.parse(prefs.getString("plan",null)?:intent.getStringExtra("plan")?:"{}")}catch(_:Exception){RoutinePlan.default}
         text("Target temperature (°C)")
         target=EditText(this).apply{inputType=android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL;setSingleLine(true);setText(String.format(Locale.US,"%.1f",plan.target))};r.addView(target)
@@ -179,14 +182,20 @@ class OfficeRoutineActivity: ComponentActivity() {
         val remove=button("Delete Office Climate test routines"){
             AlertDialog.Builder(this).setTitle("Delete our test routines?").setMessage("Only the Office Climate test drafts created by this installation will be deleted. Other routines remain untouched.").setNegativeButton("Cancel",null).setPositiveButton("Delete"){_,_->operation("delete")}.show()
         }
-        buttons=listOf(check,save,pause,remove,holiday)
+        val lamp=button("Start supervised lamp shutoff test"){
+            AlertDialog.Builder(this).setTitle("Supervised lamp test only")
+                .setMessage("Physically disconnect the heater. Connect a small lamp, remain with it, temporarily disable your original Google Home routines, and switch the lamp on manually. The app will schedule a separate OFF-only cloud rule about five minutes ahead. It cannot switch the plug on. The six heating drafts stay disabled. After the test, press End lamp test to remove the temporary rule. If the app or network fails, disconnect the lamp or turn the plug off manually.")
+                .setNegativeButton("Cancel",null).setPositiveButton("Lamp only — start"){_,_->lampOperation(true)}.show()
+        }
+        val cleanup=button("End lamp test · remove temporary rule"){lampOperation(false)}
+        buttons=listOf(check,save,pause,remove,holiday,lamp,cleanup)
         button("Back to dashboard"){finish()}
         if(intent.getBooleanExtra("holiday",false)) operation("disable")
     }
     private fun readPlan()=RoutinePlan(target.text.toString().toDouble(),start.hour*60+start.minute,end.hour*60+end.minute,days.indices.filter{days[it].isChecked},minimum.text.toString().toDouble())
     private fun own(a:Automation,owner:String)=RULES.any{r->a.name=="$PREFIX · $r" && a.description.orEmpty().startsWith("Office Climate disabled lamp-test draft | $owner | $r | ")}
     private fun operation(op:String,plan:RoutinePlan?=null){
-        if(work?.isActive==true)return
+        if(work?.isActive==true||lampBusy?.isActive==true)return
         // A cached holiday confirmation must never survive a failed or interrupted cloud check.
         val wasHoliday=prefs.getBoolean("holidayConfirmed",false)
         prefs.edit().putBoolean("holidayConfirmed",false).remove("holidayCheckedAt").commit()
@@ -204,6 +213,7 @@ class OfficeRoutineActivity: ComponentActivity() {
                     val owner=token
                     var existing=structure.automations().first().filter{own(it,owner)}
                     val expectedIds=existing.map{it.id}.toSet()
+                    if(op=="disable") removeLampRules(structure,owner)
                     when(op){
                         "save"->{
                             require(plan!=null)
@@ -284,6 +294,62 @@ class OfficeRoutineActivity: ComponentActivity() {
              catch(e:CancellationException){throw e}
              catch(e:Exception){status.text="Cloud operation stopped after $changed changes: "+(HomeDiagnostics.sanitise(e.message)?:e.javaClass.simpleName)+". Check cloud status before retrying."}
              catch(e:LinkageError){status.text="SDK compatibility error: "+e.javaClass.simpleName}
+            finally{buttons.forEach{it.isEnabled=true}}
+        }
+    }
+    private fun isLampRule(a:Automation,owner:String)=a.name==LAMP_TEST && a.description.orEmpty().startsWith(lampMarker(owner))
+    private suspend fun removeLampRules(structure:Structure,owner:String){
+        val found=structure.automations().first().filter{isLampRule(it,owner)}
+        for(a in found){
+            a.update{isActive=false}
+            structure.deleteAutomation(a.id)
+        }
+        withTimeout(20000){structure.automations().first{all->all.none{isLampRule(it,owner)}}}
+    }
+    // Separate explicit test pathway. Only a scheduled OFF action; never energizes a device.
+    private fun lampOperation(startTest:Boolean){
+        if(work?.isActive==true||lampBusy?.isActive==true)return
+        buttons.forEach{it.isEnabled=false};rows.removeAllViews()
+        status.text=if(startTest)"Checking disabled heating drafts and lamp state…" else "Removing temporary lamp rule…"
+        lampBusy=scope.launch{
+            try{
+                withTimeout(90000){
+                    val gms=packageManager.getPackageInfo("com.google.android.gms",0).versionName.orEmpty().substringBefore(" ").split(".").mapNotNull{it.toIntOrNull()}
+                    require(gms.size>=3&&gms[0]*10000+gms[1]*100+gms[2]>=264332&&SdkRuntimeProbe.missing()==null){"SDK compatibility check failed"}
+                    val client=OfficeHomeClient.get(this@OfficeRoutineActivity)
+                    val permission=withTimeout(15000){client.hasPermissions().first{it!=PermissionsState.PERMISSIONS_STATE_UNINITIALIZED}}
+                    require(permission==PermissionsState.GRANTED){"Authorize Google Home in Settings first"}
+                    val structure=client.structures().list().singleOrNull()?:error("Exactly one authorized home is required")
+                    val owner=token
+                    removeLampRules(structure,owner)
+                    if(!startTest){status.text="Temporary lamp rule removed. Six heating drafts unchanged.";return@withTimeout}
+                    val existing=structure.automations().first().filter{own(it,owner)}
+                    require(existing.size==RULES.size&&existing.map{it.name}.toSet().size==RULES.size&&existing.all{it.isValid&&!it.isActive}){"All six heating drafts must be valid and disabled"}
+                    val plug=structure.devices().list().filter{it.name=="Office Heater"&&it.has(OnOffPluginUnitDevice)}.singleOrNull()?:error("Unique Office Heater plug not found")
+                    val fire=LocalTime.now().plusMinutes(5).withSecond(0).withNano(0)
+                    val nonce=UUID.randomUUID().toString()
+                    val marker=lampMarker(owner)+nonce+" | "+fire.toString()
+                    val draft=automation {
+                        name=LAMP_TEST;description=marker;isActive=false
+                        sequential{
+                            starter<_>(structure,Time.ScheduledTimeEvent){parameter(Time.ScheduledTimeEvent.clockTime(fire))}
+                            action(plug,OnOffPluginUnitDevice){command(OnOff.off())}
+                        }
+                    }
+                    val created=structure.createAutomation(draft)
+                    require(!created.isActive){"Unexpected active response. End lamp test immediately."}
+                    val validated=withTimeout(20000){structure.automations().first{all->all.any{it.id==created.id&&it.description==marker&&it.isValid&&!it.isActive}}.single{it.id==created.id}}
+                    // Only this exact new, validated OFF-only test may become active.
+                    val lampEnabled=true
+                    validated.update{isActive=lampEnabled}
+                    withTimeout(20000){structure.automations().first{all->all.any{it.id==created.id&&it.description==marker&&it.isValid&&it.isActive}}}
+                    status.text="OFF-only lamp test scheduled for "+fire.toString()+" (home local time). Stay with the lamp and observe whether it turns off. Then press End lamp test to remove the daily test rule. It does not expire automatically. The six heating drafts remain disabled."
+                }
+            }catch(e:TimeoutCancellationException){
+                status.text="Lamp test confirmation timed out. Press End lamp test to remove any temporary rule; check the plug manually."
+            }catch(e:CancellationException){throw e}
+             catch(e:Exception){status.text="Lamp test not confirmed: "+(HomeDiagnostics.sanitise(e.message)?:e.javaClass.simpleName)+". Press End lamp test to clean up and check the plug manually."}
+             catch(e:LinkageError){status.text="SDK compatibility error. Check the plug manually and remove any temporary lamp rule."}
             finally{buttons.forEach{it.isEnabled=true}}
         }
     }
