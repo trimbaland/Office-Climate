@@ -40,3 +40,5 @@ Root cause and evidence are in INVESTIGATION.md. Summary: Google Home SDK 17.12.
 
 ## v0.8.0 dashboard integration
 Based on user-confirmed v0.7.3 SDK device discovery. Exact unique device names TH06 and Office Heater (no arbitrary household selection). Native successful authorization enables read-only dashboard snapshots and foreground 60-second polling; dashboard re-reads local cache every five seconds. Last successful SDK check time, not sensor report time. Local history sampled every 15 minutes while app open. Widgets display cached checked timestamps, not continuous background readings. No commands or routine edits. Requires existing stable CI signing secrets. Real S24 verification remains necessary.
+
+Existing permission is checked silently on dashboard resume even when migrating from 0.7.3; no automatic consent prompt. Tests updated to require the new read-only behavior rather than obsolete UI copy. No real-device result claimed until tested.

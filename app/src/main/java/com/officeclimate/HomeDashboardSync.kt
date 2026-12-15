@@ -72,7 +72,7 @@ class HomeDashboardSync(context: Context) {
     private var job: Job? = null
     private val scope = CoroutineScope(SupervisorJob()+Dispatchers.Main.immediate)
     fun start() {
-        if (job?.isActive==true || !HomeDashboardStore.enabled(app)) return
+        if (job?.isActive==true) return
         job = scope.launch {
             while (isActive) {
                 try {
@@ -83,6 +83,7 @@ class HomeDashboardSync(context: Context) {
                     val client = OfficeHomeClient.get(app)
                     val permission = withTimeout(15000) { client.hasPermissions().first { it != PermissionsState.PERMISSIONS_STATE_UNINITIALIZED } }
                     if (permission != PermissionsState.GRANTED) { HomeDashboardStore.failure(app,"Google Home access not granted"); break }
+                    HomeDashboardStore.enable(app)
                     OfficeReadOnly.refresh(app,client)
                 } catch (_: TimeoutCancellationException) { HomeDashboardStore.failure(app,"Google Home refresh timed out") }
                   catch (e: CancellationException) { throw e }

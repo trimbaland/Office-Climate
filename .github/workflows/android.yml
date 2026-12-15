@@ -103,13 +103,13 @@ jobs:
           disk-size: 6000M
           script: bash tests/emulator_ab.sh
       - name: Report control runtime results
-        if: always()
+        if: steps.emulator.outcome != 'skipped' && always()
         run: |
           echo "::notice title=emulator Play services::$(cat "${RUNNER_TEMP}/ab/emulator-gms.txt" 2>/dev/null | xargs)"
           echo "::notice title=control logcat::$(head -c 900 "${RUNNER_TEMP}/ab/control-logcat.txt" 2>/dev/null | tr '\n' ' ')"
           python3 tests/report_junit.py "${RUNNER_TEMP}/ab/control" control
       - name: Report real runtime results
-        if: always()
+        if: steps.emulator.outcome != 'skipped' && always()
         run: |
           echo "::notice title=real logcat::$(head -c 900 "${RUNNER_TEMP}/ab/real-logcat.txt" 2>/dev/null | tr '\n' ' ')"
           python3 tests/report_junit.py "${RUNNER_TEMP}/ab/real" real

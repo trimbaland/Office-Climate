@@ -82,12 +82,17 @@ for(const k of routineChecks){$(k).checked=routineFlags[k];$(k).onchange=()=>{ro
 $('confirmTests').onclick=()=>{if(!confirm('Confirm both devices are linked and all three routines worked with a lamp, not a heater?'))return;for(const k of checks){googleChecks[k]=true;$(k).checked=true;}for(const k of routineChecks){routineFlags[k]=true;$(k).checked=true;}paintGoogle();$('testConfirmMessage').textContent='Recorded your lamp-test confirmation. No routine has been changed.';render();};
 $('signingInfo').onclick=()=>{if(window.AndroidClimate?.signingInfo)window.AndroidClimate.signingInfo();};
 $('nativeHome').onclick=()=>{if(window.AndroidClimate?.nativeHome)window.AndroidClimate.nativeHome()};
+let lastGoogleRender='';
 function readGoogle(){
- let next=null;try{next=GoogleSnapshot.parse(window.AndroidClimate?.googleSnapshot())}catch{}
- if(next){snapshot=next;googleHistory=GoogleSnapshot.append(googleHistory,next);render();}
+ if(test)return;
+ let raw=null,next=null;try{raw=JSON.parse(window.AndroidClimate?.googleSnapshot()||'{}');next=GoogleSnapshot.parse(raw)}catch{}
+ if(next){
+  const marker=JSON.stringify([next,GoogleSnapshot.stale(next)]);
+  if(marker!==lastGoogleRender||snapshot?.source!=='google'){lastGoogleRender=marker;snapshot=next;googleHistory=GoogleSnapshot.append(googleHistory,next);render();}
+ }else if(raw?.error&&!snapshot){$('reason').textContent=raw.error+' · check Google Home in Settings';}
 }
 $('refreshGoogle').onclick=()=>{if(window.AndroidClimate?.refreshGoogle){window.AndroidClimate.refreshGoogle();$('reason').textContent='Requesting Google Home snapshot…';}else $('reason').textContent='Available in the Android app.';};
-paintGoogle();go('home');readGoogle();render();
+paintGoogle();go('home');render();readGoogle();
 setInterval(()=>{if(!document.hidden&&!test)readGoogle()},5000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!test)readGoogle()});
 
