@@ -24,7 +24,8 @@ private object OfficeHomeClient {
 }
 
 class HomeConnectionActivity : ComponentActivity() {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var scope: CoroutineScope? = null
+    private var phase = "Native activity setup"
     private lateinit var homeClient: HomeClient
     private lateinit var status: TextView
     private lateinit var results: LinearLayout
@@ -32,33 +33,71 @@ class HomeConnectionActivity : ComponentActivity() {
     private lateinit var refresh: Button
     private var work: Job? = null
     override fun onCreate(savedInstanceState: Bundle?) {
+        HomeDiagnostics.stage(phase)
         super.onCreate(savedInstanceState)
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(28,28,28,28) }
         val scroller = ScrollView(this); scroller.addView(root); setContentView(scroller)
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            window.setDecorFitsSystemWindows(false)
+            scroller.setOnApplyWindowInsetsListener { v, insets ->
+                val bars = insets.getInsets(android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.displayCutout())
+                v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+                android.view.WindowInsets.CONSUMED
+            }
+            scroller.requestApplyInsets()
+        }
         root.addView(TextView(this).apply { text = "Google Home connection"; textSize = 24f })
         root.addView(TextView(this).apply { text = "Read-only device discovery. Your existing routines remain unchanged. Values are SDK snapshots and may be delayed." })
         status = TextView(this).apply { text = "Starting SDK…"; textSize = 16f; setPadding(0,20,0,12) }; root.addView(status)
         connect = Button(this).apply { text = "Authorize Google Home"; isEnabled = false }; root.addView(connect)
         refresh = Button(this).apply { text = "Find devices / refresh snapshot"; isEnabled = false }; root.addView(refresh)
         results = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }; root.addView(results)
+        val back = Button(this).apply { text = "Back to dashboard"; setOnClickListener { finish() } }; root.addView(back)
+        val diagnostic = Button(this).apply { text = "Copy diagnostic"; visibility = android.view.View.GONE }; root.addView(diagnostic)
+        fun fail(where: String, e: Throwable) {
+            val report = HomeDiagnostics.record(this, where, e)
+            status.text = "Google Home initialization failed at: " + where + "\n" + e.javaClass.simpleName + "\nTap Copy diagnostic to share the technical report."
+            diagnostic.visibility = android.view.View.VISIBLE
+            diagnostic.setOnClickListener {
+                val cb = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                cb.setPrimaryClip(android.content.ClipData.newPlainText("Office Climate diagnostic", report))
+                Toast.makeText(this, "Diagnostic copied", Toast.LENGTH_SHORT).show()
+            }
+        }
         try {
+            phase = "Check Google Play services"; HomeDiagnostics.stage(phase)
+            val gms = packageManager.getPackageInfo("com.google.android.gms", 0).versionName ?: "unknown"
+            val version = gms.substringBefore(" ").split(".").mapNotNull { it.toIntOrNull() }
+            if (version.size >= 3 && (version[0]*10000 + version[1]*100 + version[2]) < 264332) {
+                status.text = "Google Play services " + gms + " is older than required 26.43.32. Update it and reopen this screen."
+                root.addView(Button(this).apply { text = "Update Google Play services"; setOnClickListener {
+                    try { startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://play.google.com/store/apps/details?id=com.google.android.gms"))) }
+                    catch (_: Exception) { Toast.makeText(this@HomeConnectionActivity,"Open Google Play Store manually",Toast.LENGTH_LONG).show() }
+                } })
+                return
+            }
+            phase = "Create coroutine scope"; HomeDiagnostics.stage(phase)
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + CoroutineExceptionHandler { _, error -> runOnUiThread { if (!isDestroyed) fail(phase,error) } })
+            phase = "Create Google Home client"; HomeDiagnostics.stage(phase)
             homeClient = OfficeHomeClient.get(this)
+            phase = "Register permission activity"; HomeDiagnostics.stage(phase)
             homeClient.registerActivityResultCallerForPermissions(this)
+            phase = "Connection screen ready"; HomeDiagnostics.stage(phase)
             status.text = "Authorize using the Google account you added as a test user."
             connect.isEnabled = true; refresh.isEnabled = true
             connect.setOnClickListener { runOperation(true) }
             refresh.setOnClickListener { runOperation(false) }
-        } catch (e: Exception) {
-            status.text = "SDK initialization failed: " + (e.message ?: e.javaClass.simpleName)
-        }
+        } catch (e: Exception) { fail(phase,e) }
+          catch (e: LinkageError) { fail(phase,e) }
     }
     private fun runOperation(authorize: Boolean) {
         if (work?.isActive == true) return
         results.removeAllViews()
         connect.isEnabled = false; refresh.isEnabled = false
-        work = scope.launch {
+        work = scope?.launch {
             try {
                 if (authorize) {
+                    phase = "Request permissions"; HomeDiagnostics.stage(phase)
                     status.text = "Waiting for Google authorization…"
                     val permission = homeClient.requestPermissions()
                     if (permission.status != PermissionsResultStatus.SUCCESS) {
@@ -66,6 +105,7 @@ class HomeConnectionActivity : ComponentActivity() {
                         return@launch
                     }
                 }
+                phase = "Check permissions"; HomeDiagnostics.stage(phase)
                 status.text = "Checking granted access…"
                 val permission = withTimeout(15000) {
                     homeClient.hasPermissions().first { it != PermissionsState.PERMISSIONS_STATE_UNINITIALIZED }
@@ -74,6 +114,7 @@ class HomeConnectionActivity : ComponentActivity() {
                     status.text = "No granted access. Use Authorize Google Home first."
                     return@launch
                 }
+                phase = "Discover devices"; HomeDiagnostics.stage(phase)
                 status.text = "Discovering devices…"
                 val devices = withTimeout(20000) { homeClient.devices().list() }
                 var relevant = 0
@@ -107,7 +148,11 @@ class HomeConnectionActivity : ComponentActivity() {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                status.text = "Google Home error: " + (e.message ?: e.javaClass.simpleName)
+                HomeDiagnostics.record(this@HomeConnectionActivity,phase,e)
+                status.text = "Google Home error: " + e.javaClass.simpleName + ". Return to the dashboard and reopen for the diagnostic."
+            } catch (e: LinkageError) {
+                HomeDiagnostics.record(this@HomeConnectionActivity,phase,e)
+                status.text = "SDK runtime error: " + e.javaClass.simpleName + ". Return to the dashboard and reopen for the diagnostic."
             } finally {
                 connect.isEnabled = true; refresh.isEnabled = true
             }
@@ -118,5 +163,5 @@ class HomeConnectionActivity : ComponentActivity() {
     } catch (_: TimeoutCancellationException) { null }
       catch (e: CancellationException) { throw e }
       catch (_: Exception) { null }
-    override fun onDestroy() { scope.cancel(); super.onDestroy() }
+    override fun onDestroy() { scope?.cancel(); HomeDiagnostics.clearStage(); super.onDestroy() }
 }

@@ -52,9 +52,25 @@ jobs:
       - run: $ANDROID_HOME/build-tools/36.0.0/apksigner verify --verbose --print-certs app/build/outputs/apk/debug/app-debug.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: Office-Climate-v0.7-sdk-preview
+          name: Office-Climate-v0.7.1-diagnostic
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+      - name: Enable emulator hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Runtime launch smoke test (no Google account or commands)
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          OC_KEYSTORE: ${{ runner.temp }}/oc-signing.p12
+          OC_STORE_PASSWORD: ${{ secrets.OFFICE_CLIMATE_STORE_PASSWORD }}
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          script: gradle --no-daemon :app:connectedDebugAndroidTest
       - name: Remove private build inputs
         if: always()
         run: rm -rf home-sdk "${RUNNER_TEMP}/oc-sdk" "${RUNNER_TEMP}/oc-signing.p12"

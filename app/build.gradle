@@ -1,7 +1,7 @@
 plugins { id 'com.android.application'; id 'org.jetbrains.kotlin.android' }
 android {
  namespace 'com.officeclimate'; compileSdk 36
- defaultConfig { applicationId 'com.officeclimate'; minSdk 29; targetSdk 35; versionCode 7; versionName '0.7-sdk-preview' }
+ defaultConfig { applicationId 'com.officeclimate'; minSdk 29; targetSdk 35; versionCode 8; versionName '0.7.1-diagnostic'; testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner' }
  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
  kotlinOptions { jvmTarget = '17' }
  signingConfigs {
@@ -17,6 +17,9 @@ android {
  buildTypes { debug { if (signingConfigs.findByName('development') != null) signingConfig signingConfigs.development } }
 }
 dependencies {
+ androidTestImplementation 'androidx.test:runner:1.6.2'
+ androidTestImplementation 'androidx.test.ext:junit:1.2.1'
+ androidTestImplementation 'androidx.test:core:1.6.1'
  implementation 'com.google.android.gms:play-services-home:17.12.0'
  implementation 'com.google.android.gms:play-services-home-types:17.12.0'
  implementation 'androidx.activity:activity-ktx:1.10.1'

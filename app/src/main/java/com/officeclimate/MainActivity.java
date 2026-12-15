@@ -43,9 +43,22 @@ public class MainActivity extends Activity {
  class Bridge {
   @JavascriptInterface public void snapshot(String value){if(value==null||value.length()>512)return;try{JSONObject data=new JSONObject(value);android.content.SharedPreferences.Editor edit=getSharedPreferences("widget",0).edit();for(String key:new String[]{"value","status","target","mode","cost","source"}){String v=data.optString(key,"—");edit.putString(key,v.length()>30?v.substring(0,30):v);}edit.putLong("saved_at",System.currentTimeMillis()).apply();runOnUiThread(()->ClimateWidget.refresh(MainActivity.this));}catch(Exception ignored){}}
   @JavascriptInterface public void openSetupApp(String name){runOnUiThread(()->launchSetup(name));}
-  @JavascriptInterface public void nativeHome(){runOnUiThread(()->startActivity(new android.content.Intent(MainActivity.this,HomeConnectionActivity.class)));}
+  @JavascriptInterface public void nativeHome(){runOnUiThread(()->openNativeHome());}
   @JavascriptInterface public void signingInfo(){runOnUiThread(()->showSigningInfo());}
   @JavascriptInterface public void connect(){runOnUiThread(()->connectionDialog());}
+ }
+ private void openNativeHome(){
+  String previous=HomeDiagnostics.previous(this);
+  if(!previous.isEmpty()){
+   new AlertDialog.Builder(this).setTitle("Previous Google Home error").setMessage(previous)
+    .setNeutralButton("Copy report",(d,x)->{android.content.ClipboardManager cb=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);cb.setPrimaryClip(android.content.ClipData.newPlainText("Office Climate diagnostic",previous));})
+    .setPositiveButton("Retry",(d,x)->{HomeDiagnostics.clear(this);launchNativeHome();}).setNegativeButton("Close",null).show();
+  }else launchNativeHome();
+ }
+ private void launchNativeHome(){
+  HomeDiagnostics.stage("Launch native activity");
+  try{startActivity(new android.content.Intent(this,HomeConnectionActivity.class));}
+  catch(Exception|LinkageError e){String report=HomeDiagnostics.record(this,"Launch native activity",e);HomeDiagnostics.clearStage();new AlertDialog.Builder(this).setTitle("Google Home could not open").setMessage(report).setPositiveButton("Close",null).show();}
  }
  private void showSigningInfo(){
   try {
