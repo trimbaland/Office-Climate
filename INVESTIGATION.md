@@ -76,7 +76,10 @@ So the trace was produced by code that bundled coroutines 1.10.2, which means v0
   - all coroutines artifacts: 1.11.0;
   - kotlin-stdlib: 2.4.21;
   - play-services-home: 17.12.0.
-- Emulator runtime results: see the latest run annotations. The first run hit an emulator boot timeout, so the boot timeout was raised.
+- Emulator runtime (run on d29da81, AGP 8.13.2 / Kotlin 2.4.0, API 35 emulator with Play services 24.23.35):
+  - Real build: all 3 runtime tests passed. This includes calling `Mutex.unlock$default` through ART.
+  - Control build (1.10.2): the ABI test failed as expected, with `Mutex.unlock$default` and `Job.cancel$default` missing and `Mutex$DefaultImpls` present.
+  - Control build: the SDK-init and activity tests did **not** fail. The emulator's Play services (24.23) is too old for SDK 1.12, so the SDK never reaches the mutex code path there. **The CI emulator cannot prove that real SDK initialisation works. Only the phone can.** CI flags these tests as insensitive rather than counting them as proof.
 
 ## 6. Proving it on the phone
 
