@@ -11,6 +11,7 @@ import java.io.*;
 import java.nio.charset.StandardCharsets;
 public class MainActivity extends Activity {
  private WebView web;
+ private HomeDashboardSync homeSync;
  @Override public void onCreate(Bundle b){
   super.onCreate(b);
   android.view.Window w=getWindow();
@@ -37,11 +38,16 @@ public class MainActivity extends Activity {
   WebSettings s=web.getSettings();s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);s.setAllowFileAccess(false);s.setAllowContentAccess(false);s.setAllowFileAccessFromFileURLs(false);s.setAllowUniversalAccessFromFileURLs(false);s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
   web.setWebViewClient(new WebViewClient(){@Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){return true;}});
   web.addJavascriptInterface(new Bridge(),"AndroidClimate");
-  getSharedPreferences("widget",0).edit().clear().apply();ClimateWidget.refresh(this);
+  homeSync=new HomeDashboardSync(this);ClimateWidget.refresh(this);
   web.loadUrl("file:///android_asset/index.html");
  }
+ @Override protected void onResume(){super.onResume();if(homeSync!=null)homeSync.start();}
+ @Override protected void onPause(){if(homeSync!=null)homeSync.stop();super.onPause();}
+ @Override protected void onDestroy(){if(homeSync!=null)homeSync.destroy();super.onDestroy();}
  class Bridge {
-  @JavascriptInterface public void snapshot(String value){if(value==null||value.length()>512)return;try{JSONObject data=new JSONObject(value);android.content.SharedPreferences.Editor edit=getSharedPreferences("widget",0).edit();for(String key:new String[]{"value","status","target","mode","cost","source"}){String v=data.optString(key,"—");edit.putString(key,v.length()>30?v.substring(0,30):v);}edit.putLong("saved_at",System.currentTimeMillis()).apply();runOnUiThread(()->ClimateWidget.refresh(MainActivity.this));}catch(Exception ignored){}}
+  @JavascriptInterface public String googleSnapshot(){return homeSync==null?"{}":homeSync.snapshot();}
+  @JavascriptInterface public void refreshGoogle(){runOnUiThread(()->{if(homeSync!=null)homeSync.refreshNow();});}
+  @JavascriptInterface public void snapshot(String value){if(value==null||value.length()>512)return;try{JSONObject data=new JSONObject(value);android.content.SharedPreferences.Editor edit=getSharedPreferences("widget",0).edit();for(String key:new String[]{"value","status","target","mode","cost","source"}){String v=data.optString(key,"—");edit.putString(key,v.length()>30?v.substring(0,30):v);}edit.putLong("checked_at",data.optLong("checkedAtMs",0));edit.putLong("saved_at",System.currentTimeMillis()).apply();runOnUiThread(()->ClimateWidget.refresh(MainActivity.this));}catch(Exception ignored){}}
   @JavascriptInterface public void openSetupApp(String name){runOnUiThread(()->launchSetup(name));}
   @JavascriptInterface public void nativeHome(){runOnUiThread(()->openNativeHome());}
   @JavascriptInterface public void signingInfo(){runOnUiThread(()->showSigningInfo());}

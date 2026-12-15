@@ -37,3 +37,6 @@ Root cause and evidence are in INVESTIGATION.md. Summary: Google Home SDK 17.12.
 - Diagnostics now include exception messages (sanitised), app version/build SHA/time, device, Play services, and a live coroutine-ABI probe; reports from older builds are discarded.
 - The native screen refuses to start the SDK if the ABI is missing instead of crashing.
 - CI: whole-APK linkage check, negative control (coroutines 1.10.2 must fail), and emulator runtime A/B tests that start the real HomeClient.
+
+## v0.8.0 dashboard integration
+Based on user-confirmed v0.7.3 SDK device discovery. Exact unique device names TH06 and Office Heater (no arbitrary household selection). Native successful authorization enables read-only dashboard snapshots and foreground 60-second polling; dashboard re-reads local cache every five seconds. Last successful SDK check time, not sensor report time. Local history sampled every 15 minutes while app open. Widgets display cached checked timestamps, not continuous background readings. No commands or routine edits. Requires existing stable CI signing secrets. Real S24 verification remains necessary.

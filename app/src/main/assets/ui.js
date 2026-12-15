@@ -2,27 +2,28 @@
 const E=Engine,$=id=>document.getElementById(id),key='office-climate-v4';
 let stored={};try{stored=JSON.parse(localStorage.getItem(key)||'{}')||{}}catch{}
 let c=E.clean(stored.config),test=false,snapshot=null,history=[],used=0,testRate=0;
+let googleHistory=Observation.clean(stored.googleHistory).map(x=>({...x,source:'google'}));
 const checks=['pairPlug','pairSensor','linkTapo','linkTuya','lampCheck','tempCheck','starterCheck'];let googleChecks={};for(const k of checks)googleChecks[k]=stored.googleChecks?.[k]===true;
 const routineChecks=['lowRoutine','highRoutine','endRoutine','routineTest'];let observed=Observation.clean(stored.observed),routineFlags={};for(const k of routineChecks)routineFlags[k]=stored.routineFlags?.[k]===true;
 const initial=()=>({mode:'off',present:false,heat:false,boostEnd:0,elapsed:0,minute:540,day:0,temp:17.6,online:true,age:0});
 let s=initial();
 const fmt=n=>String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0');
 const mins=x=>{if(!/^\d\d:\d\d$/.test(x))return NaN;const [h,m]=x.split(':').map(Number);return h*60+m};
-function persist(){try{localStorage.setItem(key,JSON.stringify({config:c,googleChecks,observed,routineFlags}))}catch{}}
+function persist(){try{localStorage.setItem(key,JSON.stringify({config:c,googleChecks,observed,routineFlags,googleHistory}))}catch{}}
 function go(tab){for(const p of document.querySelectorAll('.tab'))p.hidden=p.id!==tab;for(const b of document.querySelectorAll('[data-tab]')){const active=b.dataset.tab===tab;b.classList.toggle('selected',active);if(active)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')} $('content').scrollTop=0;}
 function disarm(){s.present=false;s.heat=false;s.work=false}
 function send(data){try{window.AndroidClimate?.snapshot(JSON.stringify(data))}catch{}}
 function render(){
  const cfg={...c,rate:test?testRate:0};const d=E.decide(cfg,s);s={...s,...d};
  const last=observed[observed.length-1],manual=!test&&!snapshot&&!!last,confirmed=routineChecks.every(k=>routineFlags[k]);
- const checked=!!snapshot,valid=checked&&snapshot.unit==='°C'&&snapshot.temperature!==''&&Number.isFinite(Number(snapshot.temperature))&&Number(snapshot.temperature)>=-40&&Number(snapshot.temperature)<=85;
+ const checked=!!snapshot,isGoogle=checked&&snapshot.source==='google',old=isGoogle&&GoogleSnapshot.stale(snapshot),valid=checked&&snapshot.unit==='°C'&&snapshot.temperature!=null&&snapshot.temperature!==''&&Number.isFinite(Number(snapshot.temperature))&&Number(snapshot.temperature)>=-40&&Number(snapshot.temperature)<=85;
  const plug=checked&&['on','off'].includes(snapshot.plug);
  const hum=checked&&snapshot.humidity!=null&&snapshot.humidity!==''&&Number.isFinite(Number(snapshot.humidity))&&Number(snapshot.humidity)>=0&&Number(snapshot.humidity)<=100;
  const value=test?(d.fault?'—':s.temp.toFixed(1)):valid?Number(snapshot.temperature).toFixed(1):manual?last.temp.toFixed(1):'—';
- const state=test?(d.fault?'Sensor unavailable':c.holiday?'Holiday':d.heat?'Heating':d.allowed?'Holding':s.mode==='off'?'Off':'Standby'):checked?'Read-only check':manual?'Manual reading':confirmed?'Routines tested':'Not connected';
+ const state=test?(d.fault?'Sensor unavailable':c.holiday?'Holiday':d.heat?'Heating':d.allowed?'Holding':s.mode==='off'?'Off':'Standby'):checked?(isGoogle?(old?'Cached reading':'Google Home'):'Read-only check'):manual?'Manual reading':confirmed?'Routines tested':'Not connected';
  $('room').textContent=value;$('roomLabel').textContent=test?'Simulated temperature':checked?'Last room reading':manual?'Last observed temperature':'Room temperature';
- $('status').textContent=state;$('status').className='state'+(test&&d.heat?' warm':checked?' ok':'');
- $('reason').textContent=test?'Test only · no physical output':checked?'Snapshot checked '+snapshot.checkedAt+' · not live':manual?'Manually logged '+Observation.date(last.at)+' · not live':confirmed?'Google Home routines confirmed by you · no live feed':'Waiting for your thermometer';
+ $('status').textContent=state;$('status').className='state'+(test&&d.heat?' warm':checked&&!old?' ok':'');
+ $('reason').textContent=test?'Test only · no physical output':checked?(isGoogle?(snapshot.error?'Refresh failed · last checked ':old?'Cached · last checked ':'Google Home · checked ')+snapshot.checkedAt+' · SDK snapshot':'Snapshot checked '+snapshot.checkedAt+' · not live'):manual?'Manually logged '+Observation.date(last.at)+' · not live':confirmed?'Google Home routines confirmed by you · no live feed':'Waiting for your thermometer';
  $('humidity').textContent=test?'54%':hum?Number(snapshot.humidity).toFixed(0)+'%':manual&&last.hum!==null?last.hum+'%':'—%';
  $('heater').textContent=test?(d.heat?'On':'Off'):plug?'Plug '+snapshot.plug:manual&&last.plug!=='unknown'?'Was '+last.plug:'Unknown';
  $('heroTarget').textContent=d.goal.toFixed(1)+'°C';$('target').textContent=d.goal.toFixed(1)+'°C';
@@ -42,9 +43,10 @@ function render(){
  $('learning').textContent=test&&testRate?'Test lead '+E.lead(cfg,s.temp)+' min.':'No verified warm-up samples yet.';
  $('scheduleError').textContent=c.start>=c.end?'End must be after start. Local plan invalid.':'';
  const cost=E.cost(used,c.watts,c.tariff);$('runtime').textContent=test?used+'m':'—';$('energy').textContent=test?cost.kwh.toFixed(2)+' kWh':'—';$('cost').textContent=test?'£'+cost.pounds.toFixed(2):'—';
- $('histText').textContent=test?history.length+' simulated samples':observed.length?observed.length+' manually logged observations':'No temperature observations yet.';$('chart').hidden=!test&&observed.length<2;$('clearHistory').hidden=!test;renderObservations();
- if(test||observed.length>=2){const samples=test?history:observed;const lo=Math.floor(Math.min(17,...samples.map(p=>p.temp)))-1,hi=Math.ceil(Math.max(21,...samples.map(p=>p.temp)))+1;let g=$('chart').getContext('2d');g.clearRect(0,0,640,240);g.strokeStyle='#a3ecda';g.lineWidth=4;g.beginPath();samples.forEach((p,i)=>{let x=20+600*i/Math.max(1,samples.length-1),y=220-200*(p.temp-lo)/(hi-lo);if(i)g.lineTo(x,y);else{g.moveTo(x,y);if(samples.length===1)g.lineTo(x+2,y)}});g.stroke()}
- persist();send({source:test?'test':checked?'read':manual?'manual':confirmed?'external':'offline',value:value==='—'?'—':value+'°C',status:test?state:checked?'Checked '+snapshot.checkedAt:manual?Observation.date(last.at):confirmed?'Lamp tests confirmed':'Not connected',target:d.goal.toFixed(1)+'°C',mode:test?s.mode:confirmed?'Google Home':'Not armed',cost:test?'£'+cost.pounds.toFixed(2):'—'});
+ const combined=[...observed,...googleHistory].sort((a,b)=>a.at-b.at);
+ $('histText').textContent=test?history.length+' simulated samples':combined.length?combined.length+' observations · '+googleHistory.length+' Google Home snapshots':'No temperature observations yet.';$('chart').hidden=!test&&combined.length<2;$('clearHistory').hidden=!test;renderObservations();
+ if(test||combined.length>=2){const samples=test?history:combined;const lo=Math.floor(Math.min(17,...samples.map(p=>p.temp)))-1,hi=Math.ceil(Math.max(21,...samples.map(p=>p.temp)))+1;let g=$('chart').getContext('2d');g.clearRect(0,0,640,240);g.strokeStyle='#a3ecda';g.lineWidth=4;g.beginPath();samples.forEach((p,i)=>{let x=20+600*i/Math.max(1,samples.length-1),y=220-200*(p.temp-lo)/(hi-lo);if(i)g.lineTo(x,y);else{g.moveTo(x,y);if(samples.length===1)g.lineTo(x+2,y)}});g.stroke()}
+ persist();send({source:test?'test':checked?(isGoogle?'google':'read'):manual?'manual':confirmed?'external':'offline',value:value==='—'?'—':value+'°C',checkedAtMs:isGoogle?snapshot.checkedAtMs:0,status:test?state:checked?(snapshot.error?'Refresh failed':'Checked '+snapshot.checkedAt):manual?Observation.date(last.at):confirmed?'Lamp tests confirmed':'Not connected',target:d.goal.toFixed(1)+'°C',mode:test?s.mode:confirmed?'Google Home':'Not armed',cost:test?'£'+cost.pounds.toFixed(2):'—'});
 }
 for(const b of document.querySelectorAll('[data-tab]'))b.onclick=()=>go(b.dataset.tab);
 for(const b of document.querySelectorAll('[data-go]'))b.onclick=()=>go(b.dataset.go);
@@ -66,18 +68,26 @@ $('learn').onclick=()=>{if(test){testRate=E.learn(testRate,16,18,30,true);render
 $('clearHistory').onclick=()=>{history=[];used=0;render()};
 $('connect').onclick=()=>{if(window.AndroidClimate){window.AndroidClimate.connect()}else $('deviceResult').textContent='Connection check is available in Android only.'};
 window.onDeviceCheck=r=>{snapshot=r&&r.ok?{...r,checkedAt:new Date().toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'})}:null;$('deviceResult').textContent=snapshot?'Read-only result · '+snapshot.temperature+' '+snapshot.unit+' · plug '+snapshot.plug+' · last reported '+(snapshot.reported||'unknown'):'Not connected: '+(r?.error||'unknown error');if(snapshot&&test){$('testMode').checked=false;$('testMode').onchange()}else render()};
-function paintGoogle(){let count=checks.filter(k=>googleChecks[k]).length;$('googleProgress').textContent=count+' / 7 manual checks complete. '+(count===7?'Compatibility reported by you; direct app connection still pending.':'Confirm the checks you have performed.');persist();}
+function paintGoogle(){let count=checks.filter(k=>googleChecks[k]).length;$('googleProgress').textContent=count+' / 7 manual checks complete. '+(count===7?'Compatibility reported by you.':'Confirm the checks you have performed.');persist();}
 for(const k of checks){$(k).checked=googleChecks[k];$(k).onchange=()=>{googleChecks[k]=$(k).checked;paintGoogle()};}
 for(const b of document.querySelectorAll('[data-launch]'))b.onclick=()=>{if(window.AndroidClimate?.openSetupApp)window.AndroidClimate.openSetupApp(b.dataset.launch);else $('googleProgress').textContent='Open the corresponding app on Android.';};
 function renderObservations(){
  const host=$('observations');host.replaceChildren();host.hidden=test;$('clearObservations').hidden=test||!observed.length;
  if(test)return;
- for(const p of observed.slice(-12).reverse()){const row=document.createElement('div');row.className='row observation';const a=document.createElement('strong');a.textContent=p.temp.toFixed(1)+'°C';const b=document.createElement('span');b.className='small';b.textContent=Observation.date(p.at)+(p.hum===null?'':' · '+p.hum+'%')+(p.plug==='unknown'?'':' · plug '+p.plug);row.append(a,b);host.append(row);}
+ for(const p of [...observed,...googleHistory].sort((a,b)=>a.at-b.at).slice(-12).reverse()){const row=document.createElement('div');row.className='row observation';const a=document.createElement('strong');a.textContent=p.temp.toFixed(1)+'°C';const b=document.createElement('span');b.className='small';b.textContent=(p.source==='google'?'Google Home · ':'Manual · ')+Observation.date(p.at)+(p.hum===null?'':' · '+p.hum+'%')+(p.plug==='unknown'?'':' · plug '+p.plug);row.append(a,b);host.append(row);}
 }
-$('logReading').onclick=()=>{if(test)return;const p=Observation.make($('manualTemp').value,$('manualHum').value,$('manualPlug').value,Date.now());if(!p){$('logMessage').textContent='Enter a valid temperature and optional humidity.';return;}observed=Observation.clean([...observed,p]);snapshot=null;$('manualTemp').value='';$('manualHum').value='';$('manualPlug').value='unknown';$('logMessage').textContent='Observation saved. No device command sent.';render();};
+$('logReading').onclick=()=>{if(test)return;const p=Observation.make($('manualTemp').value,$('manualHum').value,$('manualPlug').value,Date.now());if(!p){$('logMessage').textContent='Enter a valid temperature and optional humidity.';return;}observed=Observation.clean([...observed,p]);if(snapshot?.source!=='google')snapshot=null;$('manualTemp').value='';$('manualHum').value='';$('manualPlug').value='unknown';$('logMessage').textContent='Observation saved. No device command sent.';render();};
 $('clearObservations').onclick=()=>{if(confirm('Delete all manually logged observations?')){observed=[];render();}};
 for(const k of routineChecks){$(k).checked=routineFlags[k];$(k).onchange=()=>{routineFlags[k]=$(k).checked;render();};}
 $('confirmTests').onclick=()=>{if(!confirm('Confirm both devices are linked and all three routines worked with a lamp, not a heater?'))return;for(const k of checks){googleChecks[k]=true;$(k).checked=true;}for(const k of routineChecks){routineFlags[k]=true;$(k).checked=true;}paintGoogle();$('testConfirmMessage').textContent='Recorded your lamp-test confirmation. No routine has been changed.';render();};
 $('signingInfo').onclick=()=>{if(window.AndroidClimate?.signingInfo)window.AndroidClimate.signingInfo();};
 $('nativeHome').onclick=()=>{if(window.AndroidClimate?.nativeHome)window.AndroidClimate.nativeHome()};
-paintGoogle();go('home');render();
+function readGoogle(){
+ let next=null;try{next=GoogleSnapshot.parse(window.AndroidClimate?.googleSnapshot())}catch{}
+ if(next){snapshot=next;googleHistory=GoogleSnapshot.append(googleHistory,next);render();}
+}
+$('refreshGoogle').onclick=()=>{if(window.AndroidClimate?.refreshGoogle){window.AndroidClimate.refreshGoogle();$('reason').textContent='Requesting Google Home snapshot…';}else $('reason').textContent='Available in the Android app.';};
+paintGoogle();go('home');readGoogle();render();
+setInterval(()=>{if(!document.hidden&&!test)readGoogle()},5000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!test)readGoogle()});
+

@@ -10,7 +10,7 @@ import kotlinx.coroutines.flow.first
 import java.util.Locale
 
 // Read-only diagnostic. No automation creation, commands, credentials or household logging.
-private object OfficeHomeClient {
+internal object OfficeHomeClient {
     private var instance: HomeClient? = null
     @Synchronized fun get(context: android.content.Context): HomeClient {
         return instance ?: Home.getClient(context.applicationContext, HomeConfig(
@@ -125,6 +125,7 @@ class HomeConnectionActivity : ComponentActivity() {
                     status.text = "No granted access. Use Authorize Google Home first."
                     return@launch
                 }
+                HomeDashboardStore.enable(this@HomeConnectionActivity)
                 phase = "Discover devices"; HomeDiagnostics.stage(phase)
                 status.text = "Discovering devices…"
                 val devices = withTimeout(20000) { homeClient.devices().list() }
@@ -151,6 +152,7 @@ class HomeConnectionActivity : ComponentActivity() {
                         })
                     }
                 }
+                OfficeReadOnly.refresh(this@HomeConnectionActivity,homeClient)
                 val now = java.text.DateFormat.getDateTimeInstance().format(java.util.Date())
                 status.text = if (relevant == 0) "No supported sensor/plug types exposed by the SDK. Check access and device compatibility."
                     else "$relevant supported devices · checked $now (SDK snapshot, not a sensor reporting timestamp)"
