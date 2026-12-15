@@ -1,0 +1,5 @@
+(function(root){'use strict';
+function make(t,h,plug,at){if(typeof t!=='string'&&typeof t!=='number')return null;if(String(t).trim()===''||!Number.isFinite(Number(t))||Number(t)<-40||Number(t)>85)return null;let hum=h===null||h===undefined||String(h).trim()===''?null:Number(h);if(hum!==null&&(!Number.isFinite(hum)||hum<0||hum>100))return null;if(!['unknown','on','off'].includes(plug)||!Number.isSafeInteger(at)||at<=0||at>Date.now()+60000)return null;return {temp:Math.round(Number(t)*10)/10,hum:hum===null?null:Math.round(hum),plug,at};}
+function clean(list){return Array.isArray(list)?list.filter(x=>x&&typeof x==='object').map(x=>make(x.temp,x.hum,x.plug,x.at)).filter(Boolean).sort((a,b)=>a.at-b.at).slice(-500):[];}
+function date(at){return new Date(at).toLocaleString('en-GB',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit',hour12:false});}
+const api={make,clean,date};if(typeof module!=='undefined')module.exports=api;else root.Observation=api;})(typeof globalThis!=='undefined'?globalThis:this);

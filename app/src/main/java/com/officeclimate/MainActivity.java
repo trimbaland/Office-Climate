@@ -43,13 +43,27 @@ public class MainActivity extends Activity {
  class Bridge {
   @JavascriptInterface public void snapshot(String value){if(value==null||value.length()>512)return;try{JSONObject data=new JSONObject(value);android.content.SharedPreferences.Editor edit=getSharedPreferences("widget",0).edit();for(String key:new String[]{"value","status","target","mode","cost","source"}){String v=data.optString(key,"—");edit.putString(key,v.length()>30?v.substring(0,30):v);}edit.putLong("saved_at",System.currentTimeMillis()).apply();runOnUiThread(()->ClimateWidget.refresh(MainActivity.this));}catch(Exception ignored){}}
   @JavascriptInterface public void openSetupApp(String name){runOnUiThread(()->launchSetup(name));}
+  @JavascriptInterface public void signingInfo(){runOnUiThread(()->showSigningInfo());}
   @JavascriptInterface public void connect(){runOnUiThread(()->connectionDialog());}
+ }
+ private void showSigningInfo(){
+  try {
+   android.content.pm.PackageInfo info;
+   android.content.pm.Signature[] signatures;
+   if(android.os.Build.VERSION.SDK_INT>=28){info=getPackageManager().getPackageInfo(getPackageName(),android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES);signatures=info.signingInfo.getApkContentsSigners();}
+   else{info=getPackageManager().getPackageInfo(getPackageName(),android.content.pm.PackageManager.GET_SIGNATURES);signatures=info.signatures;}
+   byte[] hash=java.security.MessageDigest.getInstance("SHA-1").digest(signatures[0].toByteArray());
+   StringBuilder sb=new StringBuilder();for(byte b:hash){if(sb.length()>0)sb.append(":");sb.append(String.format(java.util.Locale.US,"%02X",b&255));}
+   String value=sb.toString();new AlertDialog.Builder(this).setTitle("Installed app certificate").setMessage("Package: "+getPackageName()+"\nSHA-1: "+value+"\nDebug certificates can change between builds. Register a stable certificate before OAuth.").setPositiveButton("Copy SHA-1",(d,x)->{android.content.ClipboardManager cb=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);cb.setPrimaryClip(android.content.ClipData.newPlainText("App SHA-1",value));}).setNegativeButton("Close",null).show();
+  }catch(Exception e){Toast.makeText(this,"Cannot read app signing certificate",Toast.LENGTH_LONG).show();}
  }
  private void launchSetup(String name){
   String pkg=null;String url=null;
   if("google".equals(name)){pkg="com.google.android.apps.chromecast.app";}
   else if("tapo".equals(name)){pkg="com.tplink.iot";}
   else if("smartlife".equals(name)){pkg="com.tuya.smartlife";}
+  else if("sdk".equals(name)){url="https://developers.home.google.com/apis/android/sdk";}
+  else if("oauth".equals(name)){url="https://developers.home.google.com/apis/android/oauth";}
   else if("automationHelp".equals(name)){url="https://support.google.com/googlehome/answer/15684394";}
   else return;
   try{

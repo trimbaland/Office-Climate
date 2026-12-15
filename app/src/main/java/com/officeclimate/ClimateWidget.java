@@ -19,8 +19,8 @@ public class ClimateWidget extends AppWidgetProvider {
   for(int id:ids){
    RemoteViews v=new RemoteViews(c.getPackageName(),layout);
    v.setTextViewText(R.id.widget_value,ready?p.getString("value","—"):"—");
-   v.setTextViewText(R.id.widget_detail,ready?("test".equals(source)?"Test · ":"read".equals(source)?"Snapshot · ":"")+p.getString("status","Not connected"):"Not connected");
-   v.setTextViewText(R.id.widget_target,ready?"Target "+p.getString("target","—"):"Target —");
+   v.setTextViewText(R.id.widget_detail,ready?("test".equals(source)?"Test · ":"read".equals(source)?"Snapshot · ":"manual".equals(source)?"Manual · ":"")+p.getString("status","Not connected"):"Not connected");
+   v.setTextViewText(R.id.widget_target,ready?"Plan "+p.getString("target","—"):"Target —");
    if(layout==R.layout.widget_dashboard){
     v.setTextViewText(R.id.widget_mode,ready?p.getString("mode","Off"):"Open app");
     v.setTextViewText(R.id.widget_cost,ready?"Est. "+p.getString("cost","—"):"Est. —");
