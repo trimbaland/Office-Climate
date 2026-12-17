@@ -336,7 +336,7 @@ class OfficeRoutineActivity: ComponentActivity() {
                         else->"Google validated "+existing.count{it.isValid && !it.isActive}+" / 6 disabled rules; "+existing.size+" drafts found. Review issues; do not enable."
                     }
                 }
-            }catch(e:TimeoutCancellationException){status.text="Cloud readback not confirmed after $changed completed changes. Check cloud status before retrying. No holiday confirmation recorded."}
+            }catch(e:TimeoutCancellationException){status.text="Cloud readback not confirmed after $changed completed changes. Check cloud status and switch the plug off manually before retrying. No holiday confirmation recorded."}
              catch(e:CancellationException){throw e}
              catch(e:Exception){status.text="Cloud operation stopped after $changed changes: "+(HomeDiagnostics.sanitise(e.message)?:e.javaClass.simpleName)+". Check cloud status and switch the plug off manually before retrying."}
              catch(e:LinkageError){status.text="SDK compatibility error: "+e.javaClass.simpleName}
