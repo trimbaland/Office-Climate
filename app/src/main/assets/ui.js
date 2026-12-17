@@ -37,7 +37,7 @@ function render(){
  $('heater').textContent=test?(d.heat?'On':'Off'):plug?'Plug '+snapshot.plug:manual&&last.plug!=='unknown'?'Was '+last.plug:'Unknown';
  $('heroTarget').textContent=d.goal.toFixed(1)+'°C';$('target').textContent=d.goal.toFixed(1)+'°C';
  $('band').textContent='Proposed on at '+(d.goal-.5).toFixed(1)+'°C · off at '+(d.goal+.2).toFixed(1)+'°C';
- $('modeInfo').textContent=test?(s.mode==='boost'?d.remaining+' virtual minutes remaining':s.mode==='auto'?'Test routine '+fmt(c.start)+'–'+fmt(c.end):'Test heating off'):'Google Home manages its own routines. Office Climate cannot switch or stop them.';
+ $('modeInfo').textContent=test?(s.mode==='boost'?d.remaining+' virtual minutes remaining':s.mode==='auto'?'Test routine '+fmt(c.start)+'–'+fmt(c.end):'Test heating off'):'Edit the app-managed schedule in Routine. Original Google Home routines remain separate.';
  $('simModes').hidden=!test;$('externalControls').hidden=test;$('manualCard').hidden=test;$('routineState').textContent=confirmed?'Lamp tested':'Not verified';$('routineNote').textContent=confirmed?'You confirmed all three lamp-test routines. Current enabled state is unknown.':'Confirm the three lamp-test routines in Settings.';
  $('presence').hidden=!test||s.mode==='off'||c.holiday||d.fault||(s.mode==='auto'&&!d.work);$('presence').textContent=s.present?'Leave office / stop':'Confirm I am in the office';
  for(const m of ['auto','boost','off']){const b=$(m);b.disabled=!test||(m==='boost'&&(c.holiday||d.fault));b.classList.toggle('selected',test&&s.mode===m);b.setAttribute('aria-pressed',test&&s.mode===m);}

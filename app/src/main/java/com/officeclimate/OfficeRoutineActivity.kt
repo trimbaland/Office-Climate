@@ -235,7 +235,7 @@ class OfficeRoutineActivity: ComponentActivity() {
         val protection=card()
         text("Cold warning",16f,protection,ink)
         val frost=stepper("cold warning",plan.minimum,8.0,16.0,protection);minimum=frost.first;minimumValue=frost.second
-        text("Alerts only outside working hours. No overnight heating.",13f,protection)
+        text("Temperature alerts only. No automatic overnight heating.",13f,protection)
         val applyWork=button("Save schedule"){
             val p=try{readPlan()}catch(_:Exception){status.text="Choose at least one day, a finish after start and a cold warning at least 1.5°C below comfort.";return@button}
             if(checkedMode=="unknown"){status.text="Check schedule status before saving.";return@button}
@@ -275,6 +275,7 @@ class OfficeRoutineActivity: ComponentActivity() {
         inputs=controls
         host=r
         button("Back to dashboard"){if(work?.isActive!=true&&lampBusy?.isActive!=true)finish()}
+        onBackPressedDispatcher.addCallback(this,object:androidx.activity.OnBackPressedCallback(true){override fun handleOnBackPressed(){if(work?.isActive==true||lampBusy?.isActive==true)Toast.makeText(this@OfficeRoutineActivity,"Please keep this screen open until the schedule check finishes.",Toast.LENGTH_SHORT).show() else finish()}})
         if(intent.getBooleanExtra("holiday",false)) operation("disable") else operation("check")
     }
     private fun showPlan(p:RoutinePlan){
@@ -324,7 +325,7 @@ class OfficeRoutineActivity: ComponentActivity() {
                                 if(existing.any{it.isActive}){
                                     require(existing.size==RULES.size && existing.all{it.isActive==(it.name in WORK_RULES)&&(!it.isActive||it.isValid)}){"Schedule state is mixed. Pause app rules and check the plug before retrying."}
                                     status.text="Pausing previous heating rules…"
-                                    pauseForUpdate(structure,owner,existing)
+                                    pauseForUpdate(structure,owner,existing,plug)
                                     existing=structure.automations().first().filter{own(it,owner)}
                                     require(existing.map{it.id}.toSet()==expectedIds&&existing.none{it.isActive}){"Previous schedule pause not confirmed"}
                                     val stillOff=withTimeout(10000){plug.type(OnOffPluginUnitDevice).first().standardTraits.onOff?.onOff}
@@ -434,12 +435,15 @@ class OfficeRoutineActivity: ComponentActivity() {
             finally{(buttons+inputs).forEach{it.isEnabled=true}}
         }
     }
-    private suspend fun pauseForUpdate(structure:Structure,owner:String,existing:List<Automation>){
+    private suspend fun pauseForUpdate(structure:Structure,owner:String,existing:List<Automation>,plug:HomeDevice){
         val ids=existing.map{it.id}.toSet()
         for(a in existing.filter{it.name in ON_RULES && it.isActive})a.update{isActive=false}
         withTimeout(20000){structure.automations().first{all->
             val ours=all.filter{own(it,owner)};ours.map{it.id}.toSet()==ids&&ours.filter{it.name in ON_RULES}.none{it.isActive}
         }}
+        // Keep old shutdown rules available if the plug came on during the pause.
+        val offBeforeShutoffPause=withTimeout(10000){plug.type(OnOffPluginUnitDevice).first().standardTraits.onOff?.onOff}
+        require(offBeforeShutoffPause==false){"Plug is not confirmed off. Old shutoff rules retained; switch off manually and check status."}
         for(a in existing.filter{it.name !in ON_RULES && it.isActive})a.update{isActive=false}
         withTimeout(20000){structure.automations().first{all->
             val ours=all.filter{own(it,owner)};ours.map{it.id}.toSet()==ids&&ours.none{it.isActive}
