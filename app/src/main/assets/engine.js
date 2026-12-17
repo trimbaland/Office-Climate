@@ -1,5 +1,5 @@
 (function(root){'use strict';
-const defaults={target:19,eco:false,days:[0,1,2,3],start:510,end:1050,lead:45,adaptive:false,rate:0,watts:1000,tariff:25,holiday:false};
+const defaults={target:19,eco:false,days:[0,1,2,3],start:495,end:1050,lead:45,adaptive:false,rate:0,watts:1000,tariff:25,holiday:false};
 const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
 function clean(raw={}){const c={...defaults,...raw};for(const [k,min,max] of [['target',16,22],['start',0,1439],['end',1,1439],['lead',15,90],['rate',0,1],['watts',1,2500],['tariff',0,200]])c[k]=Number.isFinite(c[k])?clamp(c[k],min,max):defaults[k];c.start=Math.round(c.start);c.end=Math.round(c.end);c.lead=Math.round(c.lead);c.days=Array.isArray(c.days)?[...new Set(c.days.filter(x=>Number.isInteger(x)&&x>=0&&x<=6))]:[...defaults.days];for(const k of ['eco','holiday','adaptive'])c[k]=c[k]===true;return c;}
 function target(c){return c.eco?17.5:c.target;}

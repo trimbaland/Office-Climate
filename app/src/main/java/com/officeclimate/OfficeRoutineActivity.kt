@@ -23,8 +23,9 @@ import java.util.Locale
 import kotlin.math.roundToInt
 import org.json.JSONObject
 
-/** Phase one: actual cloud CRUD, but every graph is deliberately inactive.
- * No execute(), direct commands, or enabling calls. Separate lamp validation required.
+/** All graphs created inactive. Explicit work-schedule activation only after
+ * cloud validation. Cold heating drafts remain inactive; monitoring continues.
+ * Never send an immediate ON command. External safety controls are required.
  */
 internal data class RoutinePlan(val target: Double,val start: Int,val end: Int,val days: List<Int>,val minimum: Double=12.0) {
     init { require(target.isFinite() && target in 16.0..22.0 && start in 0..1438 && end in 1..1439 && start<end && days.isNotEmpty() && days.all{it in 0..6} && days.distinct().size==days.size && minimum.isFinite() && minimum in 8.0..16.0 && minimum+1.0<target-.5) }
@@ -42,15 +43,17 @@ internal data class RoutinePlan(val target: Double,val start: Int,val end: Int,v
             val o=JSONObject(raw);val a=o.getJSONArray("days")
             return RoutinePlan(o.getDouble("target"),o.getInt("start"),o.getInt("end"),(0 until a.length()).map{a.getInt(it)},o.optDouble("minimum",12.0))
         }
-        val default=RoutinePlan(19.0,510,1050,listOf(0,1,2,3))
+        val default=RoutinePlan(19.0,495,1050,listOf(0,1,2,3))
     }
 }
 private const val PREFIX="Office Climate test"
 private const val LAMP_TEST="Office Climate test · Supervised lamp shutoff"
 private fun lampMarker(owner:String)="Office Climate temporary OFF-only lamp test | $owner | "
 private val RULES=listOf("Low temperature","Start of day","High temperature","End of day","Cold protection low","Cold protection high")
+private val WORK_RULES=RULES.take(4).map{"$PREFIX · $it"}.toSet()
+private val ON_RULES=listOf(RULES[0],RULES[1],RULES[4]).map{"$PREFIX · $it"}.toSet()
 private fun description(token:String,rule:String,p:RoutinePlan) =
-    "Office Climate disabled lamp-test draft | $token | $rule | "+p.json()
+    "Office Climate disabled lamp-test draft | $token | $rule | "+p.json()+" | work-v120"
 
 private fun drafts(structure:Structure,sensor:HomeDevice,plug:HomeDevice,p:RoutinePlan,token:String):List<DraftAutomation> {
     // Matter measuredValue is in hundredths of a Celsius degree.
@@ -154,13 +157,14 @@ class OfficeRoutineActivity: ComponentActivity() {
         }
         fun text(value:String,size:Float=15f)=TextView(this).apply{text=value;textSize=size;setTextColor(android.graphics.Color.parseColor(if(size>=24f)"#F5F7FF" else "#BDCBDF"));setPadding(0,10,0,10);r.addView(this)}
         text("✦  Office routine",24f)
-        text("Consolidated supervised test preview · build "+BuildConfig.VERSION_NAME)
-        text("Your existing Google Home routines are not imported or edited. The six heating drafts cannot be enabled in this build. A separate OFF-only supervised lamp test is available below.")
-        val plan=try{RoutinePlan.parse(prefs.getString("plan",null)?:intent.getStringExtra("plan")?:"{}")}catch(_:Exception){RoutinePlan.default}
-        text("Saved cloud draft settings (not active heating settings)")
+        text("Working schedule · build "+BuildConfig.VERSION_NAME)
+        text("Your existing Google Home routines remain separate. Apply a work schedule only after pausing the originals. Overnight protection is warning-only.")
+        val savedPlan=try{RoutinePlan.parse(prefs.getString("plan",null)?:intent.getStringExtra("plan")?:"{}")}catch(_:Exception){RoutinePlan.default}
+        val plan=if(savedPlan.start==510 && !prefs.getBoolean("start0815Reviewed",false)) savedPlan.copy(start=495) else savedPlan
+        text("Proposed settings · changes take effect only when applied")
         text("Target temperature (°C)")
         target=EditText(this).apply{inputType=android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL;setSingleLine(true);setText(String.format(Locale.US,"%.1f",plan.target))};r.addView(target)
-        text("Minimum outside working hours (°C) · disabled cold-protection test drafts only")
+        text("Minimum temperature warning (°C) · no overnight switching")
         minimum=EditText(this).apply{inputType=android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL;setSingleLine(true);setText(String.format(Locale.US,"%.1f",plan.minimum))};r.addView(minimum)
         text("Working days")
         val dayRows=listOf(LinearLayout(this),LinearLayout(this));dayRows.forEach{it.orientation=LinearLayout.HORIZONTAL;r.addView(it)}
@@ -174,11 +178,17 @@ class OfficeRoutineActivity: ComponentActivity() {
         }
         start=compactTime("Start",plan.start)
         end=compactTime("Finish",plan.end)
-        status=text("Check cloud status or save disabled drafts.")
+        status=text("Check cloud status or apply a working schedule.")
         rows=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL};r.addView(rows)
         fun button(label:String,click:()->Unit)=Button(this).apply{text=label;isAllCaps=false;setTextColor(android.graphics.Color.parseColor("#E5EDFF"));backgroundTintList=android.content.res.ColorStateList.valueOf(android.graphics.Color.parseColor("#303D54"));setOnClickListener{click()};r.addView(this)}
         val check=button("Check cloud status"){operation("check")}
-        text("One-session test: check all six rules, start the supervised lamp shutoff test, observe the result, then end the test and check Holiday. Do not reconnect a heater while any test remains active.")
+        text("08:15 starts with a temperature check, even if the room was already cold.")
+        val applyWork=button("Apply working schedule"){
+            val p=try{readPlan()}catch(_:Exception){status.text="Check temperatures, working days and start/end times.";return@button}
+            AlertDialog.Builder(this).setTitle("Apply working schedule?")
+                .setMessage("Pause the four original Office routines in Google Home first, and switch the plug off. Verify switching with a supervised lamp before connecting a heater. Only use a heater and plug explicitly approved for this type of scheduled external switching, with independent thermostat and overheat protection. Do not schedule unattended operation unless specifically approved for it. This activates four working-hours rules, not cold protection. No immediate ON command is sent. If activation fails, check and switch off the plug manually.")
+                .setNegativeButton("Cancel",null).setPositiveButton("Conditions met — apply"){_,_->operation("work",p)}.show()
+        }
         val holiday=button("Holiday · disable all Office Climate rules"){operation("disable")}
         val save=button("Save / update disabled drafts"){
             val p=try{readPlan()}catch(_:Exception){status.text="Enter target 16–22°C, minimum 8–16°C at least 1.5°C below target, at least one day, and finish after start.";return@button}
@@ -196,7 +206,7 @@ class OfficeRoutineActivity: ComponentActivity() {
                 .setNegativeButton("Cancel",null).setPositiveButton("Lamp only — start"){_,_->lampOperation(true)}.show()
         }
         val cleanup=button("End lamp test · remove temporary rule"){lampOperation(false)}
-        buttons=listOf(check,save,pause,remove,holiday,lamp,cleanup)
+        buttons=listOf(check,applyWork,save,pause,remove,holiday,lamp,cleanup)
         button("Back to dashboard"){finish()}
         if(intent.getBooleanExtra("holiday",false)) operation("disable")
     }
@@ -206,7 +216,7 @@ class OfficeRoutineActivity: ComponentActivity() {
         if(work?.isActive==true||lampBusy?.isActive==true)return
         // A cached holiday confirmation must never survive a failed or interrupted cloud check.
         val wasHoliday=prefs.getBoolean("holidayConfirmed",false)
-        prefs.edit().putBoolean("holidayConfirmed",false).remove("holidayCheckedAt").commit()
+        prefs.edit().putBoolean("holidayConfirmed",false).remove("holidayCheckedAt").putString("cloudMode","unknown").remove("cloudCheckedAt").commit()
         buttons.forEach{it.isEnabled=false};status.text="Checking Google Home…";rows.removeAllViews()
         work=scope.launch{
             var changed=0
@@ -221,15 +231,21 @@ class OfficeRoutineActivity: ComponentActivity() {
                     val owner=token
                     var existing=structure.automations().first().filter{own(it,owner)}
                     val expectedIds=existing.map{it.id}.toSet()
-                    if(op=="disable") removeLampRules(structure,owner)
+                    if(op=="disable" || op=="work") removeLampRules(structure,owner)
                     when(op){
-                        "save"->{
+                        "save","work"->{
                             require(plan!=null)
                             // Refuse cross-home or ambiguous matching; no other device is ever selected.
                             val devices=structure.devices().list()
                             val sensor=devices.filter{it.name=="TH06"&&it.has(TemperatureSensorDevice)}.singleOrNull()?:error("Unique TH06 sensor not found")
                             val plug=devices.filter{it.name=="Office Heater"&&it.has(OnOffPluginUnitDevice)}.singleOrNull()?:error("Unique Office Heater plug not found")
-                            require(existing.none{it.isActive}){"Disable existing Office Climate test rules before editing"}
+                            require(existing.none{it.isActive}){"Pause existing Office Climate rules before editing; switch the plug off manually"}
+                            if(op=="work"){
+                                val visibleLegacy=structure.automations().first().filter{!own(it,owner)&&!isLampRule(it,owner)&&it.isActive&&it.name.startsWith("Office",ignoreCase=true)}
+                                require(visibleLegacy.isEmpty()){"Pause the original Office automations in Google Home first"}
+                                val on=withTimeout(10000){plug.type(OnOffPluginUnitDevice).first().standardTraits.onOff?.onOff}
+                                require(on==false){"Switch the plug off manually before applying the schedule"}
+                            }
                             val next=drafts(structure,sensor,plug,plan,owner)
                             for(draft in next){
                                 status.text="Saving inactive rule "+(changed+1)+" / 6…"
@@ -243,12 +259,26 @@ class OfficeRoutineActivity: ComponentActivity() {
                                 }
                                 changed++
                             }
-                            prefs.edit().putString("plan",plan.json()).apply()
+                            prefs.edit().putString("plan",plan.json()).putBoolean("start0815Reviewed",true).apply()
                             ClimateProtection.setMinimum(this@OfficeRoutineActivity,plan.minimum)
+                            if(op=="work"){
+                                // Confirm the new plan and all four intended active graphs before enabling anything.
+                                val prepared=withTimeout(35000){structure.automations().first{all->
+                                    val ours=all.filter{own(it,owner)}
+                                    ours.size==RULES.size && ours.map{it.name}.toSet().size==RULES.size && ours.none{it.isActive} &&
+                                    ours.all{a->RULES.any{r->a.name=="$PREFIX · $r"&&a.description==description(owner,r,plan)}} &&
+                                    ours.filter{it.name in WORK_RULES}.size==4 && ours.filter{it.name in WORK_RULES}.all{it.isValid}
+                                }.filter{own(it,owner)}}
+                                status.text="Validated. Enabling shutoffs first…"
+                                activateWork(structure,owner,prepared)
+                            }
                         }
                         "disable"->{
                             if(expectedIds.isEmpty()){status.text="No Office Climate rules found. Holiday not confirmed. Check your original Google Home routines and plug separately.";return@withTimeout}
-                            for(a in existing){a.update{isActive=false};changed++}
+                            // Disable ON starters before disabling shutoff rules.
+                            for(a in existing.filter{it.name in ON_RULES}){a.update{isActive=false};changed++}
+                            withTimeout(20000){structure.automations().first{all->all.filter{own(it,owner)&&it.name in ON_RULES}.none{it.isActive}}}
+                            for(a in existing.filter{it.name !in ON_RULES}){a.update{isActive=false};changed++}
                         }
                         "delete"->for(a in existing){require(!a.isActive){"Disable the test rules before deleting"};structure.deleteAutomation(a.id);changed++}
                     }
@@ -258,11 +288,18 @@ class OfficeRoutineActivity: ComponentActivity() {
                             when(op){
                                 "disable"->expectedIds.isNotEmpty() && ours.map{it.id}.toSet()==expectedIds && ours.none{it.isActive}
                                 "delete"->ours.isEmpty()
+                                "work"->ours.size==RULES.size && ours.map{it.name}.toSet().size==RULES.size && ours.all{a->a.isActive==(a.name in WORK_RULES) && (!a.isActive || a.isValid) && plan!=null && RULES.any{r->a.name=="$PREFIX · $r"&&a.description==description(owner,r,plan)}}
                                 "save"->ours.size==RULES.size && ours.map{it.name}.toSet().size==RULES.size && ours.none{it.isActive} && plan!=null && ours.all{a->RULES.any{r->a.name=="$PREFIX · $r" && a.description==description(owner,r,plan)}}
                                 else->true
                             }
                         }.filter{own(it,owner)}
                     }
+                    val mode=when{
+                        existing.size==RULES.size && existing.map{it.name}.toSet().size==RULES.size && existing.all{it.isActive==(it.name in WORK_RULES) && (!it.isActive||it.isValid)} -> "work"
+                        existing.isNotEmpty()&&existing.none{it.isActive}->if(op=="disable"||wasHoliday)"holiday" else "disabled"
+                        else->"unknown"
+                    }
+                    prefs.edit().putString("cloudMode",mode).putLong("cloudCheckedAt",System.currentTimeMillis()).apply()
                     val report=mutableListOf<String>()
                     for(a in existing.sortedBy{it.name}){
                         val issues=if(a.isValid)"" else "\n"+a.validationIssues.joinToString("\n"){ issue ->
@@ -293,16 +330,39 @@ class OfficeRoutineActivity: ComponentActivity() {
                     }
                     status.text=when{
                         existing.isEmpty()->"No Office Climate test rules found. Other routines are not shown."
-                        existing.any{it.isActive}->"Active test rule found. Disable it before editing."
+                        mode=="work"->"Working schedule confirmed active · four rules. Cold protection is warning-only. Existing routines are separate. No immediate ON command was sent."
+                        existing.any{it.isActive}->"Unexpected active rule set. Pause app routines and check the plug manually."
                         existing.size==6 && existing.all{it.isValid}->"Six disabled rules validated by Google. No switching has been tested."
                         else->"Google validated "+existing.count{it.isValid && !it.isActive}+" / 6 disabled rules; "+existing.size+" drafts found. Review issues; do not enable."
                     }
                 }
             }catch(e:TimeoutCancellationException){status.text="Cloud readback not confirmed after $changed completed changes. Check cloud status before retrying. No holiday confirmation recorded."}
              catch(e:CancellationException){throw e}
-             catch(e:Exception){status.text="Cloud operation stopped after $changed changes: "+(HomeDiagnostics.sanitise(e.message)?:e.javaClass.simpleName)+". Check cloud status before retrying."}
+             catch(e:Exception){status.text="Cloud operation stopped after $changed changes: "+(HomeDiagnostics.sanitise(e.message)?:e.javaClass.simpleName)+". Check cloud status and switch the plug off manually before retrying."}
              catch(e:LinkageError){status.text="SDK compatibility error: "+e.javaClass.simpleName}
             finally{buttons.forEach{it.isEnabled=true}}
+        }
+    }
+    // Only the four named work rules can become active here. Shutoff rules first;
+    // on failure disable any owned ON rules again, leaving shutoffs available.
+    private suspend fun activateWork(structure:Structure,owner:String,prepared:List<Automation>){
+        val off=prepared.filter{it.name in WORK_RULES && it.name !in ON_RULES}
+        val on=prepared.filter{it.name in WORK_RULES && it.name in ON_RULES}
+        require(off.size==2 && on.size==2 && prepared.none{it.isActive} && (off+on).all{it.isValid})
+        try{
+            for(a in off){a.update{isActive=true}}
+            withTimeout(20000){structure.automations().first{all->off.all{wanted->all.any{it.id==wanted.id&&it.isActive&&it.isValid}}}}
+            for(a in on){a.update{isActive=true}}
+            withTimeout(20000){structure.automations().first{all->val ours=all.filter{own(it,owner)};ours.size==RULES.size&&ours.all{it.isActive==(it.name in WORK_RULES)&&(!it.isActive||it.isValid)}}}
+        }catch(e:Throwable){
+            // Best effort, not a safety interlock; always report unconfirmed if this fails.
+            withContext(NonCancellable){
+                runCatching{withTimeout(20000){
+                    val all=structure.automations().first().filter{own(it,owner)&&it.name in ON_RULES}
+                    for(a in all){a.update{isActive=false}}
+                }}
+            }
+            throw e
         }
     }
     private fun isLampRule(a:Automation,owner:String)=a.name==LAMP_TEST && a.description.orEmpty().startsWith(lampMarker(owner))
@@ -318,7 +378,7 @@ class OfficeRoutineActivity: ComponentActivity() {
     private fun lampOperation(startTest:Boolean){
         if(work?.isActive==true||lampBusy?.isActive==true)return
         buttons.forEach{it.isEnabled=false};rows.removeAllViews()
-        prefs.edit().putBoolean("holidayConfirmed",false).remove("holidayCheckedAt").commit()
+        prefs.edit().putBoolean("holidayConfirmed",false).remove("holidayCheckedAt").putString("cloudMode","unknown").remove("cloudCheckedAt").commit()
         status.text=if(startTest)"Checking disabled heating drafts and lamp state…" else "Removing temporary lamp rule…"
         lampBusy=scope.launch{
             try{

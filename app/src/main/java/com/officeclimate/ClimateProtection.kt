@@ -27,6 +27,7 @@ object ClimateProtection {
         val holidayCheckedAt=routine.getLong("holidayCheckedAt",0L)
         return JSONObject().put("minimum",threshold).put("stale",stale).put("holidayConfirmed",holiday)
             .put("holidayCheckedAt",holidayCheckedAt).put("sensorMissing",sensorMissing)
+            .put("cloudMode",routine.getString("cloudMode","unknown")).put("cloudCheckedAt",routine.getLong("cloudCheckedAt",0L))
             .put("cold",!stale&&t.isFinite()&&t<threshold).put("critical",!stale&&t.isFinite()&&t<5)
             .put("humid",!stale&&h.isFinite()&&h>=70).put("dew",if(!stale&&dew.isFinite())dew else JSONObject.NULL)
             .put("plugOn",!stale&&raw.optString("plug")=="on").toString()
