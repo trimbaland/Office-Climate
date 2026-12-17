@@ -28,6 +28,7 @@ object ClimateProtection {
         return JSONObject().put("minimum",threshold).put("stale",stale).put("holidayConfirmed",holiday)
             .put("holidayCheckedAt",holidayCheckedAt).put("sensorMissing",sensorMissing)
             .put("cloudMode",routine.getString("cloudMode","unknown")).put("cloudCheckedAt",routine.getLong("cloudCheckedAt",0L))
+            .put("verifiedPlan",if(routine.getString("cloudMode","unknown")=="work")try{JSONObject(routine.getString("verifiedPlan","{}")?:"{}") }catch(_:Exception){JSONObject.NULL}else JSONObject.NULL)
             .put("cold",!stale&&t.isFinite()&&t<threshold).put("critical",!stale&&t.isFinite()&&t<5)
             .put("humid",!stale&&h.isFinite()&&h>=70).put("dew",if(!stale&&dew.isFinite())dew else JSONObject.NULL)
             .put("plugOn",!stale&&raw.optString("plug")=="on").toString()

@@ -138,6 +138,13 @@ class OfficeRoutineActivity: ComponentActivity() {
     private lateinit var status:TextView
     private lateinit var rows:LinearLayout
     private lateinit var buttons:List<Button>
+    private lateinit var inputs:List<View>
+    private lateinit var temperatureValue:TextView
+    private lateinit var minimumValue:TextView
+    private lateinit var startButton:Button
+    private lateinit var endButton:Button
+    private var checkedMode="unknown"
+    private var firstCheck=true
     private lateinit var target:EditText
     private lateinit var minimum:EditText
     private lateinit var start:TimePicker
@@ -148,48 +155,106 @@ class OfficeRoutineActivity: ComponentActivity() {
     private val token:String get()=prefs.getString("owner",null)?:UUID.randomUUID().toString().also{prefs.edit().putString("owner",it).commit()}
     override fun onCreate(savedInstanceState:Bundle?) {
         super.onCreate(savedInstanceState)
-        val r=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(32,32,32,32);setBackgroundColor(android.graphics.Color.parseColor("#141927"))}
-        val scroll=ScrollView(this);scroll.addView(r);setContentView(scroll)
+        val bg=0xff141927.toInt();val panel=0xff263345.toInt();val ink=0xfff4f7ff.toInt();val muted=0xffbdcbdf.toInt();val accent=0xffa7dce8.toInt()
+        fun dp(n:Int)=(n*resources.displayMetrics.density+.5f).toInt()
+        fun rounded(color:Int,radius:Int=20,stroke:Int=0)=android.graphics.drawable.GradientDrawable().apply{
+            setColor(color);cornerRadius=dp(radius).toFloat();if(stroke!=0)setStroke(dp(1),stroke)
+        }
+        val r=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(20),dp(14),dp(20),dp(24));setBackgroundColor(bg)}
+        val scroll=ScrollView(this).apply{isFillViewport=true};scroll.addView(r);setContentView(scroll)
         if(android.os.Build.VERSION.SDK_INT>=30){
             window.setDecorFitsSystemWindows(false)
             scroll.setOnApplyWindowInsetsListener{v,i->val b=i.getInsets(android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.displayCutout());v.setPadding(b.left,b.top,b.right,b.bottom);android.view.WindowInsets.CONSUMED}
             scroll.requestApplyInsets()
         }
-        fun text(value:String,size:Float=15f)=TextView(this).apply{text=value;textSize=size;setTextColor(android.graphics.Color.parseColor(if(size>=24f)"#F5F7FF" else "#BDCBDF"));setPadding(0,10,0,10);r.addView(this)}
-        text("✦  Office routine",24f)
-        text("Working schedule · build "+BuildConfig.VERSION_NAME)
-        text("Your existing Google Home routines remain separate. Apply a work schedule only after pausing the originals. Overnight protection is warning-only.")
+        fun text(value:String,size:Float=14f,host:LinearLayout=r,color:Int=muted)=TextView(this).apply{
+            text=value;textSize=size;setTextColor(color);setPadding(0,dp(4),0,dp(4));host.addView(this)
+        }
+        fun card()=LinearLayout(this).apply{
+            orientation=LinearLayout.VERTICAL;background=rounded(panel,20,0xff41526b.toInt());setPadding(dp(16),dp(14),dp(16),dp(14))
+            r.addView(this,LinearLayout.LayoutParams(-1,-2).apply{topMargin=dp(12)})
+        }
+        var host=r
+        fun button(label:String,click:()->Unit)=Button(this).apply{
+            text=label;isAllCaps=false;textSize=15f;setTextColor(ink);background=rounded(0xff35475d.toInt(),14)
+            minHeight=dp(48);setPadding(dp(12),dp(10),dp(12),dp(10));setOnClickListener{click()}
+            host.addView(this,LinearLayout.LayoutParams(-1,-2).apply{topMargin=dp(8)})
+        }
+        val controls=mutableListOf<View>()
+        text("✦  OFFICE",12f,color=0xffedce91.toInt())
+        text("Your routine",28f,color=ink)
+        status=text("Checking your schedule…",14f)
         val savedPlan=try{RoutinePlan.parse(prefs.getString("plan",null)?:intent.getStringExtra("plan")?:"{}")}catch(_:Exception){RoutinePlan.default}
         val plan=if(savedPlan.start==510 && !prefs.getBoolean("start0815Reviewed",false)) savedPlan.copy(start=495) else savedPlan
-        text("Proposed settings · changes take effect only when applied")
-        text("Target temperature (°C)")
-        target=EditText(this).apply{inputType=android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL;setSingleLine(true);setText(String.format(Locale.US,"%.1f",plan.target))};r.addView(target)
-        text("Minimum temperature warning (°C) · no overnight switching")
-        minimum=EditText(this).apply{inputType=android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL;setSingleLine(true);setText(String.format(Locale.US,"%.1f",plan.minimum))};r.addView(minimum)
-        text("Working days")
-        val dayRows=listOf(LinearLayout(this),LinearLayout(this));dayRows.forEach{it.orientation=LinearLayout.HORIZONTAL;r.addView(it)}
-        days=listOf("Mon","Tue","Wed","Thu","Fri","Sat","Sun").mapIndexed{i,n->CheckBox(this).apply{text=n;isChecked=i in plan.days;setTextColor(android.graphics.Color.parseColor("#BDCBDF"));dayRows[if(i<4)0 else 1].addView(this)}}
-        fun compactTime(label:String,minutes:Int):TimePicker{
+        val tempCard=card()
+        text("Comfort temperature",16f,tempCard,ink)
+        fun stepper(title:String,initial:Double,low:Double,high:Double,parent:LinearLayout):Pair<EditText,TextView>{
+            val hidden=EditText(this).apply{setText(String.format(Locale.US,"%.1f",initial))}
+            val line=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=android.view.Gravity.CENTER_VERTICAL;parent.addView(this)}
+            val value=TextView(this).apply{
+                text=String.format(Locale.UK,"%.1f°C",initial);textSize=32f;gravity=android.view.Gravity.CENTER;setTextColor(ink)
+            }
+            fun step(delta:Double,label:String)=Button(this).apply{
+                text=label;textSize=24f;setTextColor(accent);contentDescription=if(delta<0)"Decrease "+title else "Increase "+title
+                background=rounded(0xff394c63.toInt(),16)
+                setOnClickListener{val n=(hidden.text.toString().toDouble()+delta).coerceIn(low,high);hidden.setText(String.format(Locale.US,"%.1f",n));value.text=String.format(Locale.UK,"%.1f°C",n)}
+                controls.add(this)
+            }
+            line.addView(step(-.5,"−"),LinearLayout.LayoutParams(dp(56),dp(56)))
+            line.addView(value,LinearLayout.LayoutParams(0,dp(64),1f))
+            line.addView(step(.5,"+"),LinearLayout.LayoutParams(dp(56),dp(56)))
+            return hidden to value
+        }
+        val comfort=stepper("comfort temperature",plan.target,16.0,22.0,tempCard);target=comfort.first;temperatureValue=comfort.second
+        text("Temperature to maintain during working hours.",13f,tempCard)
+        val schedule=card()
+        text("Working days",16f,schedule,ink)
+        val dayRows=listOf(LinearLayout(this),LinearLayout(this));dayRows.forEach{it.orientation=LinearLayout.HORIZONTAL;schedule.addView(it)}
+        days=listOf("Mon","Tue","Wed","Thu","Fri","Sat","Sun").mapIndexed{i,n->
+            CheckBox(this).apply{
+                text=n;isChecked=i in plan.days;textSize=13f;gravity=android.view.Gravity.CENTER;setTextColor(ink)
+                buttonDrawable=null;minHeight=dp(48);contentDescription=n
+                fun paint(){background=rounded(if(isChecked)accent else 0xff35475d.toInt(),12);setTextColor(if(isChecked)bg else ink)}
+                paint();setOnCheckedChangeListener{_,_->paint()}
+                dayRows[if(i<4)0 else 1].addView(this,LinearLayout.LayoutParams(0,dp(48),1f).apply{setMargins(dp(3),dp(4),dp(3),dp(4))})
+                controls.add(this)
+            }
+        }
+        fun compactTime(label:String,minutes:Int):Pair<TimePicker,Button>{
             val picker=TimePicker(this).apply{setIs24HourView(true);hour=minutes/60;minute=minutes%60}
-            val b=Button(this)
+            val b=Button(this).apply{isAllCaps=false;textSize=17f;setTextColor(ink);background=rounded(0xff35475d.toInt(),14);minHeight=dp(48)}
             fun update(){b.text=String.format(Locale.UK,"%s  %02d:%02d",label,picker.hour,picker.minute)}
-            update();b.setOnClickListener{android.app.TimePickerDialog(this,{_,h,m->picker.hour=h;picker.minute=m;update()},picker.hour,picker.minute,true).show()};r.addView(b)
-            return picker
+            update();b.setOnClickListener{android.app.TimePickerDialog(this,{_,h,m->picker.hour=h;picker.minute=m;update()},picker.hour,picker.minute,true).show()};controls.add(b)
+            return picker to b
         }
-        start=compactTime("Start",plan.start)
-        end=compactTime("Finish",plan.end)
-        status=text("Check cloud status or apply a working schedule.")
-        rows=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL};r.addView(rows)
-        fun button(label:String,click:()->Unit)=Button(this).apply{text=label;isAllCaps=false;setTextColor(android.graphics.Color.parseColor("#E5EDFF"));backgroundTintList=android.content.res.ColorStateList.valueOf(android.graphics.Color.parseColor("#303D54"));setOnClickListener{click()};r.addView(this)}
-        val check=button("Check cloud status"){operation("check")}
-        text("08:15 starts with a temperature check, even if the room was already cold.")
-        val applyWork=button("Apply working schedule"){
-            val p=try{readPlan()}catch(_:Exception){status.text="Check temperatures, working days and start/end times.";return@button}
-            AlertDialog.Builder(this).setTitle("Apply working schedule?")
-                .setMessage("Pause the four original Office routines in Google Home first, and switch the plug off. Verify switching with a supervised lamp before connecting a heater. Only use a heater and plug explicitly approved for this type of scheduled external switching, with independent thermostat and overheat protection. Do not schedule unattended operation unless specifically approved for it. This activates four working-hours rules, not cold protection. No immediate ON command is sent. If activation fails, check and switch off the plug manually.")
-                .setNegativeButton("Cancel",null).setPositiveButton("Conditions met — apply"){_,_->operation("work",p)}.show()
+        val times=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;schedule.addView(this)}
+        val st=compactTime("Start",plan.start);start=st.first;startButton=st.second
+        val en=compactTime("Finish",plan.end);end=en.first;endButton=en.second
+        for(v in listOf(startButton,endButton))times.addView(v,LinearLayout.LayoutParams(0,dp(52),1f).apply{setMargins(dp(3),dp(8),dp(3),0)})
+        text("Checks the room at your start time, even if already cold.",13f,schedule)
+        val protection=card()
+        text("Cold warning",16f,protection,ink)
+        val frost=stepper("cold warning",plan.minimum,8.0,16.0,protection);minimum=frost.first;minimumValue=frost.second
+        text("Alerts only outside working hours. No overnight heating.",13f,protection)
+        val applyWork=button("Save schedule"){
+            val p=try{readPlan()}catch(_:Exception){status.text="Choose at least one day, a finish after start and a cold warning at least 1.5°C below comfort.";return@button}
+            if(checkedMode=="unknown"){status.text="Check schedule status before saving.";return@button}
+            val editing=checkedMode=="work"
+            AlertDialog.Builder(this).setTitle(if(editing)"Update schedule?" else "Set up app-controlled heating?")
+                .setMessage(if(editing)"Switch the plug off manually before saving. The app will pause its own heating rules, update them and verify the new schedule. Original Google Home routines must stay paused. This won't switch the heater on immediately. Use only equipment approved for this operation."
+                else "Pause the original Office routines in Google Home and switch the plug off. Verify switching with a supervised lamp before connecting a heater. Only use equipment approved for scheduled external switching, with independent thermostat and overheat protection. Do not schedule unattended operation unless specifically approved. Overnight heating stays disabled.")
+                .setNegativeButton("Cancel",null).setPositiveButton("Conditions met — save"){_,_->operation("work",p)}.show()
+        }.apply{background=rounded(accent,16);setTextColor(bg);textSize=17f}
+        val holiday=button("Holiday · pause heating"){
+            AlertDialog.Builder(this).setTitle("Pause app schedule?").setMessage("Switch the plug off manually. This pauses Office Climate rules only; original Google Home routines must be paused separately. Temperature warnings continue.").setNegativeButton("Cancel",null).setPositiveButton("Pause"){_,_->operation("disable")}.show()
         }
-        val holiday=button("Holiday · disable all Office Climate rules"){operation("disable")}
+        val check=button("Refresh schedule status"){operation("check")}
+        val advanced=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;visibility=View.GONE}
+        val advancedToggle=button("Advanced & diagnostics  ▾"){advanced.visibility=if(advanced.visibility==View.GONE)View.VISIBLE else View.GONE}
+        r.addView(advanced)
+        host=advanced
+        text("Development and recovery tools. Not needed for normal schedule changes.",13f,advanced)
+        rows=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL};advanced.addView(rows)
         val save=button("Save / update disabled drafts"){
             val p=try{readPlan()}catch(_:Exception){status.text="Enter target 16–22°C, minimum 8–16°C at least 1.5°C below target, at least one day, and finish after start.";return@button}
             AlertDialog.Builder(this).setTitle("Save six inactive Google Home test routines?")
@@ -206,9 +271,18 @@ class OfficeRoutineActivity: ComponentActivity() {
                 .setNegativeButton("Cancel",null).setPositiveButton("Lamp only — start"){_,_->lampOperation(true)}.show()
         }
         val cleanup=button("End lamp test · remove temporary rule"){lampOperation(false)}
-        buttons=listOf(check,applyWork,save,pause,remove,holiday,lamp,cleanup)
-        button("Back to dashboard"){finish()}
-        if(intent.getBooleanExtra("holiday",false)) operation("disable")
+        buttons=listOf(check,applyWork,save,pause,remove,holiday,lamp,cleanup,advancedToggle)
+        inputs=controls
+        host=r
+        button("Back to dashboard"){if(work?.isActive!=true&&lampBusy?.isActive!=true)finish()}
+        if(intent.getBooleanExtra("holiday",false)) operation("disable") else operation("check")
+    }
+    private fun showPlan(p:RoutinePlan){
+        target.setText(String.format(Locale.US,"%.1f",p.target));temperatureValue.text=String.format(Locale.UK,"%.1f°C",p.target)
+        minimum.setText(String.format(Locale.US,"%.1f",p.minimum));minimumValue.text=String.format(Locale.UK,"%.1f°C",p.minimum)
+        start.hour=p.start/60;start.minute=p.start%60;end.hour=p.end/60;end.minute=p.end%60
+        startButton.text=String.format(Locale.UK,"Start  %02d:%02d",start.hour,start.minute);endButton.text=String.format(Locale.UK,"Finish  %02d:%02d",end.hour,end.minute)
+        days.forEachIndexed{i,d->d.isChecked=i in p.days}
     }
     private fun readPlan()=RoutinePlan(target.text.toString().toDouble(),start.hour*60+start.minute,end.hour*60+end.minute,days.indices.filter{days[it].isChecked},minimum.text.toString().toDouble())
     private fun own(a:Automation,owner:String)=RULES.any{r->a.name=="$PREFIX · $r" && a.description.orEmpty().startsWith("Office Climate disabled lamp-test draft | $owner | $r | ")}
@@ -217,7 +291,8 @@ class OfficeRoutineActivity: ComponentActivity() {
         // A cached holiday confirmation must never survive a failed or interrupted cloud check.
         val wasHoliday=prefs.getBoolean("holidayConfirmed",false)
         prefs.edit().putBoolean("holidayConfirmed",false).remove("holidayCheckedAt").putString("cloudMode","unknown").remove("cloudCheckedAt").commit()
-        buttons.forEach{it.isEnabled=false};status.text="Checking Google Home…";rows.removeAllViews()
+        checkedMode="unknown"
+        (buttons+inputs).forEach{it.isEnabled=false};status.text=if(op=="work")"Saving your schedule…" else "Checking Google Home…";rows.removeAllViews()
         work=scope.launch{
             var changed=0
             try{
@@ -239,12 +314,22 @@ class OfficeRoutineActivity: ComponentActivity() {
                             val devices=structure.devices().list()
                             val sensor=devices.filter{it.name=="TH06"&&it.has(TemperatureSensorDevice)}.singleOrNull()?:error("Unique TH06 sensor not found")
                             val plug=devices.filter{it.name=="Office Heater"&&it.has(OnOffPluginUnitDevice)}.singleOrNull()?:error("Unique Office Heater plug not found")
-                            require(existing.none{it.isActive}){"Pause existing Office Climate rules before editing; switch the plug off manually"}
+                            require(existing.map{it.name}.distinct().size==existing.size){"Duplicate app rules found; open Advanced for recovery"}
+                            if(op=="save")require(existing.none{it.isActive}){"Pause existing Office Climate rules before editing"}
                             if(op=="work"){
                                 val visibleLegacy=structure.automations().first().filter{!own(it,owner)&&!isLampRule(it,owner)&&it.isActive&&it.name.startsWith("Office",ignoreCase=true)}
                                 require(visibleLegacy.isEmpty()){"Pause the original Office automations in Google Home first"}
                                 val on=withTimeout(10000){plug.type(OnOffPluginUnitDevice).first().standardTraits.onOff?.onOff}
-                                require(on==false){"Switch the plug off manually before applying the schedule"}
+                                require(on==false){"Switch the plug off manually before saving the schedule"}
+                                if(existing.any{it.isActive}){
+                                    require(existing.size==RULES.size && existing.all{it.isActive==(it.name in WORK_RULES)&&(!it.isActive||it.isValid)}){"Schedule state is mixed. Pause app rules and check the plug before retrying."}
+                                    status.text="Pausing previous heating rules…"
+                                    pauseForUpdate(structure,owner,existing)
+                                    existing=structure.automations().first().filter{own(it,owner)}
+                                    require(existing.map{it.id}.toSet()==expectedIds&&existing.none{it.isActive}){"Previous schedule pause not confirmed"}
+                                    val stillOff=withTimeout(10000){plug.type(OnOffPluginUnitDevice).first().standardTraits.onOff?.onOff}
+                                    require(stillOff==false){"Plug switched on during update. Switch it off manually and retry."}
+                                }
                             }
                             val next=drafts(structure,sensor,plug,plan,owner)
                             for(draft in next){
@@ -259,8 +344,6 @@ class OfficeRoutineActivity: ComponentActivity() {
                                 }
                                 changed++
                             }
-                            prefs.edit().putString("plan",plan.json()).putBoolean("start0815Reviewed",true).apply()
-                            ClimateProtection.setMinimum(this@OfficeRoutineActivity,plan.minimum)
                             if(op=="work"){
                                 // Confirm the new plan and all four intended active graphs before enabling anything.
                                 val prepared=withTimeout(35000){structure.automations().first{all->
@@ -294,12 +377,20 @@ class OfficeRoutineActivity: ComponentActivity() {
                             }
                         }.filter{own(it,owner)}
                     }
+                    val verifiedPlan=existing.takeIf{it.size==RULES.size&&it.map{a->a.name}.toSet().size==RULES.size}?.mapNotNull{a->
+                        try{RoutinePlan.parse(a.description.orEmpty().substringAfter(" | ").substringAfter(" | ").substringAfter(" | ").substringBeforeLast(" | work-v120"))}catch(_:Exception){null}
+                    }?.takeIf{it.size==RULES.size&&it.distinct().size==1}?.firstOrNull()
                     val mode=when{
-                        existing.size==RULES.size && existing.map{it.name}.toSet().size==RULES.size && existing.all{it.isActive==(it.name in WORK_RULES) && (!it.isActive||it.isValid)} -> "work"
-                        existing.isNotEmpty()&&existing.none{it.isActive}->if(op=="disable"||wasHoliday)"holiday" else "disabled"
+                        verifiedPlan!=null && existing.size==RULES.size && existing.map{it.name}.toSet().size==RULES.size && existing.all{it.isActive==(it.name in WORK_RULES) && (!it.isActive||it.isValid)} -> "work"
+                        existing.none{it.isActive}->if(existing.isNotEmpty()&&(op=="disable"||wasHoliday))"holiday" else "disabled"
                         else->"unknown"
                     }
-                    prefs.edit().putString("cloudMode",mode).putLong("cloudCheckedAt",System.currentTimeMillis()).apply()
+                    checkedMode=mode
+                    val edit=prefs.edit().putString("cloudMode",mode).putLong("cloudCheckedAt",System.currentTimeMillis())
+                    if((op=="work"||op=="save")&&plan!=null){edit.putString("plan",plan.json()).putBoolean("start0815Reviewed",true);ClimateProtection.setMinimum(this@OfficeRoutineActivity,plan.minimum)}
+                    if(mode=="work"&&verifiedPlan!=null){edit.putString("verifiedPlan",verifiedPlan.json()).putString("plan",verifiedPlan.json());if(firstCheck||op=="work")showPlan(verifiedPlan)}else edit.remove("verifiedPlan")
+                    firstCheck=false
+                    edit.apply()
                     val report=mutableListOf<String>()
                     for(a in existing.sortedBy{it.name}){
                         val issues=if(a.isValid)"" else "\n"+a.validationIssues.joinToString("\n"){ issue ->
@@ -329,10 +420,10 @@ class OfficeRoutineActivity: ComponentActivity() {
                         prefs.edit().putBoolean("holidayConfirmed",true).putLong("holidayCheckedAt",System.currentTimeMillis()).apply()
                     }
                     status.text=when{
-                        existing.isEmpty()->"No Office Climate test rules found. Other routines are not shown."
-                        mode=="work"->"Working schedule confirmed active · four rules. Cold protection is warning-only. Existing routines are separate. No immediate ON command was sent."
+                        existing.isEmpty()->"Not yet managed by Office Climate. Set up once to save your schedule here."
+                        mode=="work"->if(op=="work")"Schedule saved and confirmed active. Changes apply to future triggers." else "Schedule active · confirmed with Google Home."
                         existing.any{it.isActive}->"Unexpected active rule set. Pause app routines and check the plug manually."
-                        existing.size==6 && existing.all{it.isValid}->"Six disabled rules validated by Google. No switching has been tested."
+                        existing.size==6 && existing.all{it.isValid}->"App schedule paused. Original Google Home routines may still be active."
                         else->"Google validated "+existing.count{it.isValid && !it.isActive}+" / 6 disabled rules; "+existing.size+" drafts found. Review issues; do not enable."
                     }
                 }
@@ -340,8 +431,19 @@ class OfficeRoutineActivity: ComponentActivity() {
              catch(e:CancellationException){throw e}
              catch(e:Exception){status.text="Cloud operation stopped after $changed changes: "+(HomeDiagnostics.sanitise(e.message)?:e.javaClass.simpleName)+". Check cloud status and switch the plug off manually before retrying."}
              catch(e:LinkageError){status.text="SDK compatibility error: "+e.javaClass.simpleName}
-            finally{buttons.forEach{it.isEnabled=true}}
+            finally{(buttons+inputs).forEach{it.isEnabled=true}}
         }
+    }
+    private suspend fun pauseForUpdate(structure:Structure,owner:String,existing:List<Automation>){
+        val ids=existing.map{it.id}.toSet()
+        for(a in existing.filter{it.name in ON_RULES && it.isActive})a.update{isActive=false}
+        withTimeout(20000){structure.automations().first{all->
+            val ours=all.filter{own(it,owner)};ours.map{it.id}.toSet()==ids&&ours.filter{it.name in ON_RULES}.none{it.isActive}
+        }}
+        for(a in existing.filter{it.name !in ON_RULES && it.isActive})a.update{isActive=false}
+        withTimeout(20000){structure.automations().first{all->
+            val ours=all.filter{own(it,owner)};ours.map{it.id}.toSet()==ids&&ours.none{it.isActive}
+        }}
     }
     // Only the four named work rules can become active here. Shutoff rules first;
     // on failure disable any owned ON rules again, leaving shutoffs available.
@@ -377,7 +479,7 @@ class OfficeRoutineActivity: ComponentActivity() {
     // Separate explicit test pathway. Only a scheduled OFF action; never energizes a device.
     private fun lampOperation(startTest:Boolean){
         if(work?.isActive==true||lampBusy?.isActive==true)return
-        buttons.forEach{it.isEnabled=false};rows.removeAllViews()
+        checkedMode="unknown";(buttons+inputs).forEach{it.isEnabled=false};rows.removeAllViews()
         prefs.edit().putBoolean("holidayConfirmed",false).remove("holidayCheckedAt").putString("cloudMode","unknown").remove("cloudCheckedAt").commit()
         status.text=if(startTest)"Checking disabled heating drafts and lamp state…" else "Removing temporary lamp rule…"
         lampBusy=scope.launch{
@@ -421,7 +523,7 @@ class OfficeRoutineActivity: ComponentActivity() {
             }catch(e:CancellationException){throw e}
              catch(e:Exception){status.text="Lamp test not confirmed: "+(HomeDiagnostics.sanitise(e.message)?:e.javaClass.simpleName)+". Press End lamp test to clean up and check the plug manually."}
              catch(e:LinkageError){status.text="SDK compatibility error. Check the plug manually and remove any temporary lamp rule."}
-            finally{buttons.forEach{it.isEnabled=true}}
+            finally{(buttons+inputs).forEach{it.isEnabled=true}}
         }
     }
     override fun onDestroy(){scope.cancel();super.onDestroy()}
