@@ -57,8 +57,9 @@ object ClimateProtection {
             if(!manager.areNotificationsEnabled())return
             manager.createNotificationChannel(NotificationChannel("climate_protection","Office climate warnings",NotificationManager.IMPORTANCE_DEFAULT))
             val open=PendingIntent.getActivity(c,101,Intent(c,MainActivity::class.java),PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-            manager.notify(9017,Notification.Builder(c,"climate_protection").setSmallIcon(android.R.drawable.ic_dialog_alert)
-                .setContentTitle("Office Climate").setContentText(warning).setStyle(Notification.BigTextStyle().bigText(warning+". Check your office. This is a monitoring alert, not a safety interlock.")).setContentIntent(open).setAutoCancel(true).build())
+            val alert=Notification.Builder(c,"climate_protection").setSmallIcon(android.R.drawable.ic_dialog_alert)
+                .setContentTitle("Office Climate").setContentText(warning).setStyle(Notification.BigTextStyle().bigText(warning+"\n"+WatchNotifications.readingDetails(c)+"\nCheck your office. Monitoring alert, not a safety interlock.")).setContentIntent(open).setAutoCancel(true)
+            manager.notify(9017,WatchNotifications.addWearRefresh(c,alert).build())
             p.edit().putLong("notified",now).putString("lastSent",warning).apply()
         }catch(_:Exception){}
     }

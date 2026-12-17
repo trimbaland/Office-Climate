@@ -35,6 +35,7 @@ internal object HomeDashboardStore {
         edit.apply()
         updateWidget(c,value)
         ClimateProtection.evaluate(c)
+        WatchNotifications.publish(c)
     }
     fun restoreWidget(c: Context) {
         val value = try { JSONObject(json(c)) } catch (_: Exception) { JSONObject() }
