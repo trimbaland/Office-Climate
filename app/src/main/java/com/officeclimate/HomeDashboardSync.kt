@@ -33,6 +33,7 @@ internal object HomeDashboardStore {
             }
         }
         edit.apply()
+        EnergyLedger.record(c,value)
         updateWidget(c,value)
         ClimateProtection.evaluate(c)
         WatchNotifications.publish(c)
@@ -57,6 +58,7 @@ internal object HomeDashboardStore {
     }
     @Synchronized fun failure(c: Context, reason: String) {
         val old = try { JSONObject(json(c)) } catch (_: Exception) { JSONObject() }
+        EnergyLedger.breakChain(c)
         old.put("error",reason).put("attemptAtMs",System.currentTimeMillis())
         prefs(c).edit().putString("snapshot",old.toString()).apply()
         ClimateProtection.evaluate(c)
@@ -125,3 +127,4 @@ class HomeDashboardSync(context: Context) {
     fun destroy() { stop(); scope.cancel() }
     fun snapshot(): String = HomeDashboardStore.json(app)
 }
+
