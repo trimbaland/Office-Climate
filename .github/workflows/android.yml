@@ -2,7 +2,7 @@ name: Office Climate Android
 on:
   workflow_dispatch:
   push:
-    branches: [google-home-sdk-v07, claude/sdk-linkage-v073, chatgpt/dashboard-v080, chatgpt/background-v090, chatgpt/routines-v100, chatgpt/routine-readback-v103, chatgpt/lamp-test-v104, chatgpt/consolidated-v110, chatgpt/glass-ui-v111, chatgpt/work-schedule-v120, chatgpt/watch-notifications-v121, chatgpt/routine-editor-v130]
+    branches: [google-home-sdk-v07, claude/sdk-linkage-v073, chatgpt/dashboard-v080, chatgpt/background-v090, chatgpt/routines-v100, chatgpt/routine-readback-v103, chatgpt/lamp-test-v104, chatgpt/consolidated-v110, chatgpt/glass-ui-v111, chatgpt/work-schedule-v120, chatgpt/watch-notifications-v121, chatgpt/routine-editor-v130, chatgpt/daily-energy-v140]
 permissions:
   contents: read
 jobs:
@@ -64,7 +64,7 @@ jobs:
           python3 tests/check_sdk_dex.py app/build/outputs/apk/debug/app-debug.apk
           python3 tests/check_apk_linkage.py app/build/outputs/apk/debug/app-debug.apk | tee "${RUNNER_TEMP}/linkage-real.txt"
           echo "::notice title=linkage real::$(head -1 "${RUNNER_TEMP}/linkage-real.txt")"
-          cp app/build/outputs/apk/debug/app-debug.apk "${RUNNER_TEMP}/Office-Climate-v1.3.0.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "${RUNNER_TEMP}/Office-Climate-v1.4.0.apk"
       - name: Negative control - same app with coroutines 1.10.2 MUST fail the linkage check
         run: |
           gradle --no-daemon :app:assembleDebug -PocCoroutines=1.10.2
@@ -72,8 +72,8 @@ jobs:
           echo "::notice title=linkage control::$(grep -m3 STRICT "${RUNNER_TEMP}/linkage-control.txt" | tr '\n' ' ')"
       - uses: actions/upload-artifact@v4
         with:
-          name: Office-Climate-v1.3.0
-          path: ${{ runner.temp }}/Office-Climate-v1.3.0.apk
+          name: Office-Climate-v1.4.0
+          path: ${{ runner.temp }}/Office-Climate-v1.4.0.apk
           if-no-files-found: error
       - name: Free runner disk for the emulator
         run: |
@@ -115,4 +115,5 @@ jobs:
           python3 tests/report_junit.py "${RUNNER_TEMP}/ab/real" real
       - name: Remove private build inputs
         if: always()
-        run: rm -rf home-sdk "${RUNNER_TEMP}/oc-sdk" "${RUNNER_TEMP}/oc-signing.p12" "${RUNNER_TEMP}/Office-Climate-v1.3.0.apk"
+        run: rm -rf home-sdk "${RUNNER_TEMP}/oc-sdk" "${RUNNER_TEMP}/oc-signing.p12" "${RUNNER_TEMP}/Office-Climate-v1.4.0.apk"
+
