@@ -51,7 +51,7 @@ function render(){
  $('simtime').value=fmt(s.minute);$('simday').value=s.day;$('simlabel').textContent=s.temp.toFixed(1)+'°C';
  $('learning').textContent=test&&testRate?'Test lead '+E.lead(cfg,s.temp)+' min.':'No verified warm-up samples yet.';
  $('scheduleError').textContent=c.start>=c.end?'End must be after start. Local plan invalid.':'';
- const cost=E.cost(used,c.watts,c.tariff);$('runtime').textContent=test?used+'m':'—';$('energy').textContent=test?cost.kwh.toFixed(2)+' kWh':'—';$('cost').textContent=test?'£'+cost.pounds.toFixed(2):'—';
+ const cost=E.cost(used,c.watts,c.tariff);$('runtime').textContent=test?used+'m':'—';$('simulationEnergy').textContent=test?cost.kwh.toFixed(2)+' kWh':'—';$('cost').textContent=test?'£'+cost.pounds.toFixed(2):'—';
  const combined=[...observed,...googleHistory].sort((a,b)=>a.at-b.at);
  $('histText').textContent=test?history.length+' simulated samples':combined.length?combined.length+' observations · '+googleHistory.length+' Google Home snapshots':'No temperature observations yet.';$('chart').hidden=!test&&combined.length<2;$('clearHistory').hidden=!test;renderObservations();
  if(test||combined.length>=2){const samples=test?history:combined;const lo=Math.floor(Math.min(17,...samples.map(p=>p.temp)))-1,hi=Math.ceil(Math.max(21,...samples.map(p=>p.temp)))+1;let g=$('chart').getContext('2d');g.clearRect(0,0,640,240);g.strokeStyle='#a3ecda';g.lineWidth=4;g.beginPath();samples.forEach((p,i)=>{let x=20+600*i/Math.max(1,samples.length-1),y=220-200*(p.temp-lo)/(hi-lo);if(i)g.lineTo(x,y);else{g.moveTo(x,y);if(samples.length===1)g.lineTo(x+2,y)}});g.stroke()}
@@ -118,4 +118,5 @@ $('refreshGoogle').onclick=()=>{if(window.AndroidClimate?.refreshGoogle){window.
 paintGoogle();go('home');render();readGoogle();
 setInterval(()=>{if(!document.hidden&&!test)readGoogle()},5000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!test)readGoogle()});
+
 
