@@ -1,22 +1,36 @@
 (function(){'use strict';
 const E=OfficeEnergy,$=id=>document.getElementById(id),key='office-energy-v1';
 let raw={};try{raw=JSON.parse(localStorage.getItem(key)||'{}')||{}}catch{}
-let config=E.cleanSettings(raw.config),entries={};
+let config=E.cleanSettings(raw.config),entries={},reconstructed=E.retainHistory({},raw.reconstructed);
+let historyMarker='';
 for(const [day,val] of Object.entries(raw.entries||{})){if(E.validDay(day)&&val&&E.manualEntry(val.kind,val.value))entries[day]=val}
 let period='week',lastPaint='';
 const money=n=>n===null?'—':new Intl.NumberFormat('en-GB',{style:'currency',currency:'GBP'}).format(n);
 const duration=n=>{const m=Math.round(n*60);return Math.floor(m/60)+'h '+String(m%60).padStart(2,'0')+'m'};
 const labelDay=d=>new Date(d+'T12:00:00Z').toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short',timeZone:'Europe/London'});
 function getLedger(){try{return JSON.parse(window.AndroidClimate?.energyHistory?.()||'{}')||{}}catch{return {}}}
-function persist(){try{localStorage.setItem(key,JSON.stringify({config,entries}));return true}catch{return false}}
+function persist(){try{localStorage.setItem(key,JSON.stringify({config,entries,reconstructed}));return true}catch{return false}}
+function historicLedger(today){
+ // The native list can contain data not yet merged into the WebView.
+ // Only the saved Google Home list is read, never the manual/simulated list.
+ let native=[];try{const x=JSON.parse(window.AndroidClimate?.googleHistory?.()||'[]');if(Array.isArray(x))native=x}catch{}
+ let web=[];try{if(typeof googleHistory!=='undefined'&&Array.isArray(googleHistory))web=googleHistory}catch{}
+ const samples=[...native,...web],marker=JSON.stringify([today,samples]);
+ if(marker!==historyMarker){
+  historyMarker=marker;
+  const next=E.retainHistory(reconstructed,E.reconstruct(samples),today);
+  if(JSON.stringify(next)!==JSON.stringify(reconstructed)){reconstructed=next;persist()}
+ }
+ return E.selectLedger(getLedger(),reconstructed);
+}
 function describe(r){
  if(r.source==='missing')return 'No readings';
  if(r.source==='meter')return r.kwh.toFixed(2)+' kWh · meter entry';
  if(r.source==='runtime')return duration(r.runtime)+' runtime · estimate';
- return duration(r.runtime)+' estimated plug on · '+duration(r.covered)+' sampled';
+ return duration(r.runtime)+' estimated plug on · '+duration(r.covered)+' sampled'+(r.source==='history'?' · from history':'');
 }
 function paint(force=false){
- const today=E.dayKey(),ledger=getLedger(),r=E.daily(today,ledger,entries,config);
+ const today=E.dayKey(),ledger=historicLedger(today),r=E.daily(today,ledger,entries,config);
  const marker=JSON.stringify([today,ledger.days,entries,config,period]);
  if(!force&&marker===lastPaint)return;lastPaint=marker;
  const wk=E.dates(today,'week').map(d=>E.daily(d,ledger,entries,config));
