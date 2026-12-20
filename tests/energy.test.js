@@ -43,3 +43,27 @@ test('manual overrides remain authoritative on reconstructed days',()=>{
  const h={'2026-12-15':{onMs:900000,coveredMs:1800000,source:'history'}};
  const x=E.daily('2026-12-15',E.selectLedger({},h),{'2026-12-15':{kind:'meter',value:2}},E.defaults);a.equal(x.source,'meter');a.equal(x.pounds,.4744)
 });
+test('screenshot discrepancy: Wednesday monitored longer but socket on shorter; cost at full medium power',()=>{
+ const wed='2026-12-16',thu='2026-12-17',l={days:{[wed]:{onMs:56*60000,coveredMs:392*60000},[thu]:{onMs:85*60000,coveredMs:303*60000}}};
+ const w=E.daily(wed,l,{}),t=E.daily(thu,l,{});
+ a.equal(E.displayCost(w),'≈£0.28');a.equal(E.displayCost(t),'≈£0.42');
+ a.equal(Math.round(E.coverage(w,now).percent),27);a.equal(Math.round(E.coverage(t,now).percent),21);
+ a.ok(E.coverage(w,now).missing>17);a.equal(E.hourly(E.defaults),.2965);
+ a.equal(E.profile(1250),'Medium');
+});
+test('zero within incomplete coverage is not shown as a free full day',()=>{
+ const r=E.daily(day,{days:{[day]:{onMs:0,coveredMs:3000000}}},{});
+ a.equal(E.displayCost(r),'—');a.equal(E.periodCost([r]),'—');
+ const m=E.daily(day,{}, {[day]:{kind:'plugRuntime',value:0}});
+ a.equal(E.displayCost(m),'≈£0.00');a.equal(E.periodCost([m]),'≈£0.00');
+});
+test('complete entered socket runtime replaces incomplete estimates and uses medium at full wattage',()=>{
+ const r=E.daily(day,ledger,{[day]:{kind:'plugRuntime',value:4}},E.defaults);
+ a.equal(r.pounds,1.186);a.equal(r.source,'plugRuntime');a.equal(r.runtime,4);a.equal(E.displayCost(r),'≈£1.19');
+ const m=E.daily(day,ledger,{[day]:{kind:'meter',value:2}},E.defaults);a.equal(E.displayCost(m),'£0.47')
+});
+test('coverage uses UK elapsed day length including daylight saving',()=>{
+ a.equal(E.elapsedHours('2026-03-29',ts('2026-03-31T00:00:00Z')),23);
+ a.equal(E.elapsedHours('2026-10-25',ts('2026-10-27T00:00:00Z')),25);
+ a.equal(E.elapsedHours('2026-12-19',ts('2026-12-19T13:40:00Z')),13+40/60);
+});

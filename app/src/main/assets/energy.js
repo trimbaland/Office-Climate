@@ -12,7 +12,36 @@ function dates(today,period){
  let days=[];for(let d=start;d<=today;d=shift(d,1))days.push(d);return days;
 }
 function cleanSettings(raw){const x=raw||{};return {watts:Number.isFinite(x.watts)&&x.watts>=1&&x.watts<=3000?x.watts:defaults.watts,tariff:Number.isFinite(x.tariff)&&x.tariff>=0&&x.tariff<=200?x.tariff:defaults.tariff}}
-function manualEntry(kind,value){return ['runtime','meter'].includes(kind)&&typeof value==='number'&&Number.isFinite(value)&&value>=0&&value<=(kind==='runtime'?25:75)?{kind,value}:null}
+function manualEntry(kind,value){return ['runtime','plugRuntime','meter'].includes(kind)&&typeof value==='number'&&Number.isFinite(value)&&value>=0&&value<=(kind==='meter'?75:25)?{kind,value}:null}
+// The UK's midnight shifts with BST; use the actual day length, not always 24h.
+const midnightCache=new Map();
+function midnight(day){
+ if(midnightCache.has(day))return midnightCache.get(day);
+ const utc=Date.parse(day+'T00:00:00Z');let lo=utc-2*HOUR,hi=utc+2*HOUR;
+ while(hi-lo>1){const mid=Math.floor((lo+hi)/2);if(dayKey(mid)<day)lo=mid;else hi=mid;}
+ midnightCache.set(day,hi);return hi;
+}
+function elapsedHours(day,now=Date.now()){
+ const from=midnight(day),to=midnight(shift(day,1));
+ return Math.max(0,Math.min(now,to)-from)/HOUR;
+}
+function coverage(row,now=Date.now()){
+ const elapsed=elapsedHours(row.day,now),covered=Math.max(0,Math.min(elapsed,row.covered||0));
+ return {elapsed,covered,missing:Math.max(0,elapsed-covered),percent:elapsed>0?100*covered/elapsed:0};
+}
+function hourly(settings){const s=cleanSettings(settings);return s.watts/1000*s.tariff/100}
+function profile(w){return w===750?'Low':w===1250?'Medium':w===2000?'High':'Custom'}
+function isPartial(row){return ['sampled','history'].includes(row.source)}
+function displayCost(row){
+ if(row.source==='missing'||row.pounds===null||isPartial(row)&&row.pounds===0)return '—';
+ return (row.source==='meter'?'':'≈')+'£'+row.pounds.toFixed(2);
+}
+function periodCost(rows){
+ const known=rows.filter(r=>r.pounds!==null),partial=rows.some(r=>r.source==='missing'||isPartial(r));
+ if(!known.length)return '—';
+ const value=known.reduce((s,r)=>s+r.pounds,0);
+ return value===0&&partial?'—':(partial||known.some(r=>r.source!=='meter')?'≈':'')+'£'+value.toFixed(2);
+}
 // Reconstruct from actual saved Google Home plug snapshots, never from temperatures,
 // schedules, manual observations or simulation. Unlike the live ledger, old history
 // cannot reveal failed checks or unobserved transitions, so identify it separately.
@@ -71,13 +100,13 @@ function daily(day,ledger,entries,settings){
  const s=cleanSettings(settings),entry=entries&&entries[day],valid=entry&&manualEntry(entry.kind,entry.value);
  if(valid){
   const kwh=valid.kind==='meter'?valid.value:valid.value*s.watts/1000;
-  return {day,kwh,pounds:kwh*s.tariff/100,runtime:valid.kind==='runtime'?valid.value:null,covered:null,source:valid.kind};
+  return {day,kwh,pounds:kwh*s.tariff/100,runtime:valid.kind==='meter'?null:valid.value,covered:null,source:valid.kind};
  }
  const x=ledger?.days?.[day],on=x?.onMs,covered=x?.coveredMs;
  if(!validRow(x))return {day,kwh:null,pounds:null,runtime:null,covered:null,source:'missing'};
  const hours=on/HOUR,kwh=hours*s.watts/1000;return {day,kwh,pounds:kwh*s.tariff/100,runtime:hours,covered:covered/HOUR,source:x.source==='history'?'history':'sampled'};
 }
 function summarize(rows){const found=rows.filter(x=>x.pounds!==null);return {count:found.length,total:found.length?found.reduce((s,r)=>s+r.pounds,0):null,kwh:found.length?found.reduce((s,r)=>s+r.kwh,0):null,estimated:found.some(x=>x.source!=='meter')}}
-const api={defaults,dayKey,shift,validDay,dates,cleanSettings,manualEntry,reconstruct,retainHistory,selectLedger,daily,summarize};
+const api={defaults,dayKey,shift,validDay,dates,cleanSettings,manualEntry,elapsedHours,coverage,hourly,profile,isPartial,displayCost,periodCost,reconstruct,retainHistory,selectLedger,daily,summarize};
 if(typeof module==='object'&&module.exports)module.exports=api;else root.OfficeEnergy=api;
 })(typeof globalThis==='object'?globalThis:this);
