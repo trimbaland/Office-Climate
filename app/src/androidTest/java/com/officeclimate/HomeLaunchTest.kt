@@ -85,16 +85,22 @@ class HomeLaunchTest {
     /** The outside reading must fit at each widget's smallest usual size without losing a line. */
     @Test fun widgetsFitWithOutsideTemperature() {
         val d = context.resources.displayMetrics.density
-        for ((layout, w, h) in listOf(Triple(R.layout.widget,140,140), Triple(R.layout.widget_wide,280,60), Triple(R.layout.widget_dashboard,280,140))) {
+        for ((layout, w, h) in listOf(Triple(R.layout.widget,140,132), Triple(R.layout.widget_wide,280,60), Triple(R.layout.widget_dashboard,280,132))) {
             val v = android.view.LayoutInflater.from(context).inflate(layout, android.widget.FrameLayout(context), false)
             fun set(id: Int, text: String) = v.findViewById<android.widget.TextView>(id)?.let { it.text = text; it.visibility = android.view.View.VISIBLE }
             set(R.id.widget_value,"17.4°C"); set(R.id.widget_outside,"Outside -10°"); set(R.id.widget_target,"Target 19.0°C"); set(R.id.widget_detail,"Checked 11:47")
+            // Spacers only share out leftover height, so they do not count towards what is needed.
+            val root = v as android.widget.LinearLayout
+            if (root.orientation == android.widget.LinearLayout.VERTICAL) for (i in 0 until root.childCount) {
+                val c = root.getChildAt(i)
+                if ((c.layoutParams as android.widget.LinearLayout.LayoutParams).weight > 0f) c.visibility = android.view.View.GONE
+            }
             val exact = android.view.View.MeasureSpec.EXACTLY
             v.measure(android.view.View.MeasureSpec.makeMeasureSpec((w*d).toInt(),exact), android.view.View.MeasureSpec.makeMeasureSpec(0,android.view.View.MeasureSpec.UNSPECIFIED))
-            assertTrue("$layout needs ${v.measuredHeight/d}dp of ${h}dp", v.measuredHeight <= h*d)
+            assertTrue("${context.resources.getResourceEntryName(layout)} needs ${v.measuredHeight/d}dp of ${h}dp", v.measuredHeight <= h*d)
             for (id in listOf(R.id.widget_value,R.id.widget_outside,R.id.widget_target,R.id.widget_detail)) {
                 val t = v.findViewById<android.widget.TextView>(id)
-                assertTrue("$layout cuts off \"${t.text}\"", t.paint.measureText(t.text.toString()) <= t.measuredWidth - t.paddingLeft - t.paddingRight + 1)
+                assertTrue("${context.resources.getResourceEntryName(layout)} cuts off \"${t.text}\"", t.paint.measureText(t.text.toString()) <= t.measuredWidth - t.paddingLeft - t.paddingRight + 1)
             }
         }
     }
