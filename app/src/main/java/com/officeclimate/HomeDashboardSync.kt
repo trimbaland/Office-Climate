@@ -24,7 +24,7 @@ internal object HomeDashboardStore {
         if (value.optBoolean("ok") && at>0 && t.isFinite() && t in -40.0..85.0) {
             val old = try { JSONArray(history(c)) } catch (_: Exception) { JSONArray() }
             val previous = old.optJSONObject(old.length()-1)?.optLong("at",0) ?: 0
-            if (previous == 0L || at-previous>=900000L) {
+            if (previous == 0L || at-previous>=780000L) {
                 val next = JSONArray()
                 for (i in maxOf(0,old.length()-499) until old.length()) next.put(old.get(i))
                 next.put(JSONObject().put("temp",t).put("hum",value.opt("humidity") ?: JSONObject.NULL)
@@ -71,30 +71,34 @@ internal object HomeDashboardStore {
 }
 internal object OfficeReadOnly {
     private val lock = Mutex()
-    private suspend fun <T> read(block: suspend () -> T): T? = try { withTimeout(7000) { block() } }
-        catch (_: TimeoutCancellationException) { null }
-        catch (e: CancellationException) { throw e }
-        catch (_: Exception) { null }
-    suspend fun refresh(c: Context, client: HomeClient): JSONObject = lock.withLock {
+    /** force: ask the devices for new values instead of accepting Google Home's cached ones. */
+    suspend fun refresh(c: Context, client: HomeClient, force: Boolean = true): JSONObject = lock.withLock { coroutineScope {
         val devices = withTimeout(20000) { client.devices().list() }
         // Deliberate exact names verified by owner; never substitute another household device.
         val sensor = devices.filter { it.name == "TH06" && (it.has(TemperatureSensorDevice)||it.has(HumiditySensorDevice)) }.singleOrNull()
         val plug = devices.filter { it.name == "Office Heater" && it.has(OnOffPluginUnitDevice) }.singleOrNull()
-        val temperature = sensor?.takeIf { it.has(TemperatureSensorDevice) }?.let { d -> read {
-            d.type(TemperatureSensorDevice).first().standardTraits.temperatureMeasurement?.measuredValue?.toDouble()?.div(100.0)
-        }}?.takeIf { it.isFinite() && it in -40.0..85.0 }
-        val humidity = sensor?.takeIf { it.has(HumiditySensorDevice) }?.let { d -> read {
-            d.type(HumiditySensorDevice).first().standardTraits.relativeHumidityMeasurement?.measuredValue?.toDouble()?.div(100.0)
-        }}?.takeIf { it.isFinite() && it in 0.0..100.0 }
-        val on = plug?.let { d -> read { d.type(OnOffPluginUnitDevice).first().standardTraits.onOff?.onOff } }
+        // In parallel, so three slow devices cannot use up a background job's time limit.
+        val temperatureRead = async { sensor?.takeIf { it.has(TemperatureSensorDevice) }?.let { d ->
+            OfficeTraits.sample(d.type(TemperatureSensorDevice),force,{ it.standardTraits.temperatureMeasurement }) {
+                it.standardTraits.temperatureMeasurement?.measuredValue?.toDouble()?.div(100.0) } } }
+        val humidityRead = async { sensor?.takeIf { it.has(HumiditySensorDevice) }?.let { d ->
+            OfficeTraits.sample(d.type(HumiditySensorDevice),force,{ it.standardTraits.relativeHumidityMeasurement }) {
+                it.standardTraits.relativeHumidityMeasurement?.measuredValue?.toDouble()?.div(100.0) } } }
+        val plugRead = async { plug?.let { d ->
+            OfficeTraits.sample(d.type(OnOffPluginUnitDevice),force,{ it.standardTraits.onOff }) { it.standardTraits.onOff?.onOff } } }
+        val temperatureSample = temperatureRead.await(); val humiditySample = humidityRead.await(); val plugSample = plugRead.await()
+        val temperature = temperatureSample?.value?.takeIf { it.isFinite() && it in -40.0..85.0 }
+        val humidity = humiditySample?.value?.takeIf { it.isFinite() && it in 0.0..100.0 }
+        val on = plugSample?.value
         val result = JSONObject().put("ok",temperature!=null||humidity!=null||on!=null)
             .put("source","google").put("unit","°C").put("temperature",temperature?:JSONObject.NULL)
             .put("humidity",humidity?:JSONObject.NULL).put("plug",when(on){true->"on";false->"off";null->"unknown"})
             .put("checkedAtMs",System.currentTimeMillis())
             .put("sensorMatched",sensor!=null).put("plugMatched",plug!=null)
-        if (!result.optBoolean("ok")) { HomeDashboardStore.failure(c,"Office devices unavailable or names ambiguous"); return@withLock result }
+            .put("sensorOffline",temperatureSample?.offline==true).put("plugOffline",plugSample?.offline==true)
+        if (!result.optBoolean("ok")) { HomeDashboardStore.failure(c,"Office devices unavailable or names ambiguous"); return@coroutineScope result }
         HomeDashboardStore.save(c,result); result
-    }
+    } }
 }
 class HomeDashboardSync(context: Context) {
     private val app = context.applicationContext
@@ -103,6 +107,7 @@ class HomeDashboardSync(context: Context) {
     fun start() {
         if (job?.isActive==true) return
         job = scope.launch {
+            var round = 0
             while (isActive) {
                 try {
                     val v = app.packageManager.getPackageInfo("com.google.android.gms",0).versionName.orEmpty().substringBefore(" ").split(".").mapNotNull { it.toIntOrNull() }
@@ -111,9 +116,10 @@ class HomeDashboardSync(context: Context) {
                     }
                     val client = OfficeHomeClient.get(app)
                     val permission = withTimeout(15000) { client.hasPermissions().first { it != PermissionsState.PERMISSIONS_STATE_UNINITIALIZED } }
-                    if (permission != PermissionsState.GRANTED) { HomeDashboardStore.failure(app,"Google Home access not granted"); break }
+                    if (permission != PermissionsState.GRANTED) { HomeDashboardStore.failure(app,"Google Home access not granted"); delay(60000); continue }
                     HomeDashboardStore.enable(app)
-                    OfficeReadOnly.refresh(app,client)
+                    // Forced reads cost sensor battery: on opening or pressing refresh, then every five minutes.
+                    OfficeReadOnly.refresh(app,client,force = round++ % 5 == 0)
                 } catch (_: TimeoutCancellationException) { HomeDashboardStore.failure(app,"Google Home refresh timed out") }
                   catch (e: CancellationException) { throw e }
                   catch (_: Exception) { HomeDashboardStore.failure(app,"Google Home refresh failed") }

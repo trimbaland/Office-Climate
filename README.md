@@ -1,4 +1,28 @@
-# Office Climate 0.2
+# Office Climate
+
+**Current version: 1.5.0**, branch `claude/bugfix-v150`. `main` is still the old v0.6 demo. The sections below are a history, oldest first; where they conflict with this one, this one is right.
+
+## How it works now
+- **Readings:** reads TH06 and Office Heater through the Google Home SDK. While open, it checks every minute and forces a new reading every five. When closed, it checks about every 15 minutes if Android allows.
+- **Schedule:** the app creates six rules in Google Home. Four run the working day; the two cold-protection rules stay off.
+- **Holiday:** pauses the heating rules, switches the plug off, then pauses the shutoff rules. If the plug is not confirmed off, the shutoff rules stay on.
+- **End holiday:** confirms the plug is off, then turns the saved schedule back on.
+
+## Known limits
+- Google only shows the app automations it created. Pause routines made in the Google Home app there.
+- Set the Android battery setting to Unrestricted, or background checks may be delayed or skipped.
+- The Russell Hobbs RHCVH4002 manual is recorded below as prohibiting external automatic switching. The schedule, and End holiday, switch the plug on automatically.
+- The SDK archive must not be published. This repository was public on 27 December 2026 with the archive attached to its `office-climate-sdk-input` release.
+
+## To check on the phone (v1.5.0)
+- [ ] The reading changes on refresh, and in the background with the app closed.
+- [ ] The widget Refresh button updates the time shown.
+- [ ] Holiday switches the plug off and pauses the rules in Google Home.
+- [ ] End holiday turns the four working-day rules back on.
+
+# Version history
+
+## v0.2
 Android commissioning preview only. It simulates the Monday–Thursday 08:30–17:30 heating schedule, supervised warm-up, 19°C setpoint, 17.5°C economy, 60-minute boost, holiday, virtual history and energy estimates. New sessions start off. No live switch commands, actual notifications or background thermostat control. The widget is a cached demo snapshot.
 
 ## Build
@@ -85,3 +109,10 @@ Energy now reconstructs previous daily estimates from saved Google Home plug-sta
 
 ## v1.4.2 — truthful running costs
 The user confirmed the Russell Hobbs RHCVH4002 is set to medium and assumes full heater power whenever the socket is on. No duty-cycle factor is applied; default 1250W × 23.72p/kWh = 29.65p/hour. Model and configured wattage/rate displayed. Costs from partial sampled intervals are labelled partial rather than full-day bills, no on observed is shown as unavailable instead of a false zero, and coverage bars show the actual fraction of UK elapsed day monitored (DST aware). Full-day socket runtime may be entered from Tapo when available, observed runtime or independently measured approved meter kWh may be entered, and old entries persist. The Tapo P100 cannot measure electricity; no added device control or background scheduling changes. The manual prohibits external auto-switching with this heater; keep this feature read-only and follow manufacturer instructions.
+
+## v1.5.0 — refresh and holiday repair
+- Readings: `Flow.first()` returned Google Home's cached value and the app stamped it with the current time. Opening, manual refresh and background checks now call `forceRead()` first; an offline sensor is labelled. Background work no longer stops on low battery, runs at a steadier interval, and has a second trigger from widgets. Widgets have a Refresh action. Settings shows the Android battery restriction that most often blocks background checks.
+- Holiday: there was no way to end one. "End holiday" now confirms the plug off, re-enables the saved schedule and checks it in Google Home. Holiday now switches the plug off before pausing the shutoff rules; if off cannot be confirmed, the shutoff rules stay on. OFF is the only direct device command in the app.
+- Rules left by an earlier install are recognised again instead of reporting "no rules". A failed check no longer forgets a holiday. Rotating the screen no longer repeats the holiday request or cancels an update midway.
+- Lamp test times use the home's time zone (Europe/London), not the phone's.
+- Limit: Google only shows an app the automations it created. Routines made in the Google Home app must be paused there.
