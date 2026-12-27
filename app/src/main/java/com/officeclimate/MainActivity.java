@@ -16,8 +16,8 @@ public class MainActivity extends Activity {
   super.onCreate(b);
   android.view.Window w=getWindow();
   android.widget.FrameLayout root=new android.widget.FrameLayout(this);
-  root.setBackgroundColor(android.graphics.Color.rgb(24,19,41));
-  web=new WebView(this);web.setBackgroundColor(android.graphics.Color.rgb(24,19,41));
+  root.setBackgroundColor(android.graphics.Color.rgb(18,23,34));
+  web=new WebView(this);web.setBackgroundColor(android.graphics.Color.rgb(18,23,34));
   root.addView(web,new android.widget.FrameLayout.LayoutParams(-1,-1));
   if(android.os.Build.VERSION.SDK_INT>=30){
    w.setDecorFitsSystemWindows(false);
@@ -31,7 +31,7 @@ public class MainActivity extends Activity {
     return android.view.WindowInsets.CONSUMED;
    });
   }else{
-   w.setStatusBarColor(0xff181329);w.setNavigationBarColor(0xff181329);
+   w.setStatusBarColor(0xff121722);w.setNavigationBarColor(0xff121722);
   }
   setContentView(root);root.requestApplyInsets();
   w.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
@@ -62,12 +62,17 @@ public class MainActivity extends Activity {
   @JavascriptInterface public void protectionNotifications(){runOnUiThread(()->{if(android.os.Build.VERSION.SDK_INT>=33)requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},9017);else Toast.makeText(MainActivity.this,"Check notification settings if alerts are disabled.",Toast.LENGTH_LONG).show();});}
   @JavascriptInterface public void holidayRules(){runOnUiThread(()->new AlertDialog.Builder(MainActivity.this).setTitle("Start holiday?").setMessage("This pauses the Office Climate rules in Google Home and switches the Office Heater plug off. Routines you made in the Google Home app are not visible to this app and must be paused there. Monitoring continues.").setNegativeButton("Cancel",null).setPositiveButton("Start holiday",(d,w)->startActivity(new android.content.Intent(MainActivity.this,OfficeRoutineActivity.class).putExtra("holiday",true))).show());}
   @JavascriptInterface public void endHoliday(){runOnUiThread(()->new AlertDialog.Builder(MainActivity.this).setTitle("End holiday?").setMessage(OfficeRoutineActivityKt.RESUME_TEXT).setNegativeButton("Stay on holiday",null).setPositiveButton("Conditions met — resume",(d,w)->startActivity(new android.content.Intent(MainActivity.this,OfficeRoutineActivity.class).putExtra("resume",true))).show());}
+  @JavascriptInterface public String outdoorStatus(){return OutdoorWeather.INSTANCE.status(MainActivity.this);}
+  @JavascriptInterface public void searchPlace(String text){if(text==null||text.trim().length()<2)return;new Thread(()->callPage("onPlaces",OutdoorWeather.INSTANCE.search(text))).start();}
+  @JavascriptInterface public void setPlace(String name,double lat,double lon){if(name==null||!OutdoorWeather.INSTANCE.setPlace(MainActivity.this,name,lat,lon))return;new Thread(()->{OutdoorWeather.INSTANCE.refresh(getApplicationContext());ClimateWidget.refresh(getApplicationContext());callPage("onOutdoor",OutdoorWeather.INSTANCE.status(getApplicationContext()));}).start();}
+  @JavascriptInterface public void clearPlace(){OutdoorWeather.INSTANCE.clear(MainActivity.this);runOnUiThread(()->ClimateWidget.refresh(MainActivity.this));}
   @JavascriptInterface public void batterySettings(){runOnUiThread(()->{try{startActivity(new android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.parse("package:"+getPackageName())));}catch(android.content.ActivityNotFoundException e){Toast.makeText(MainActivity.this,"Open Android Settings → Apps → Office Climate → Battery",Toast.LENGTH_LONG).show();}});}
   @JavascriptInterface public void officeRoutines(String plan){if(plan==null||plan.length()>1024)return;runOnUiThread(()->startActivity(new android.content.Intent(MainActivity.this,OfficeRoutineActivity.class).putExtra("plan",plan)));}
   @JavascriptInterface public void nativeHome(){runOnUiThread(()->openNativeHome());}
   @JavascriptInterface public void signingInfo(){runOnUiThread(()->showSigningInfo());}
   @JavascriptInterface public void connect(){runOnUiThread(()->connectionDialog());}
  }
+ private void callPage(String function,String json){runOnUiThread(()->{if(!isFinishing()&&!isDestroyed()&&web!=null)web.evaluateJavascript("window."+function+"("+json+")",null);});}
  private void openNativeHome(){
   String previous=HomeDiagnostics.previous(this);
   if(!previous.isEmpty()){

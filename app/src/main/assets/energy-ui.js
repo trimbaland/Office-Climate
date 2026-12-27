@@ -24,19 +24,17 @@ function historicLedger(today){
  return E.selectLedger(getLedger(),reconstructed);
 }
 function describe(r){
- if(r.source==='missing')return 'No usable on/off intervals · daily cost unknown';
- if(r.source==='meter')return r.kwh.toFixed(2)+' kWh · entered meter reading';
- if(r.source==='plugRuntime')return duration(r.runtime)+' · entered socket runtime at rated power';
- if(r.source==='runtime')return duration(r.runtime)+' · entered runtime at rated power';
- return (r.runtime===0?'No plug-on time seen':duration(r.runtime)+' estimated plug-on time')+' · sampled intervals only';
+ if(r.source==='missing')return 'No plug data';
+ if(r.source==='meter')return r.kwh.toFixed(2)+' kWh, from your meter';
+ if(r.source==='plugRuntime')return 'On for '+duration(r.runtime)+', from Tapo';
+ if(r.source==='runtime')return 'On for '+duration(r.runtime)+', entered by you';
+ return r.runtime===0?'Not seen switched on':'Plug on for about '+duration(r.runtime);
 }
 function intervalNote(r,now){
  const c=E.coverage(r,now);
- return duration(c.covered)+' of '+duration(c.elapsed)+' monitored ('+Math.round(c.percent)+'%)';
+ return c.percent>=99.5?'Estimated from regular checks':'Part of the day: '+Math.round(c.percent)+'% was checked';
 }
-function detailText(r,now){
- return describe(r)+(E.isPartial(r)?' · '+intervalNote(r,now)+' · full-day cost unknown':'');
-}
+function detailText(r,now){return describe(r)+(E.isPartial(r)?'. '+intervalNote(r,now)+'.':'')}
 function paint(force=false){
  const now=Date.now(),today=E.dayKey(now),ledger=historicLedger(today),r=E.daily(today,ledger,entries,config);
  const marker=JSON.stringify([today,Math.floor(now/60000),ledger.days,entries,config,period]);
@@ -45,23 +43,22 @@ function paint(force=false){
  const mo=E.dates(today,'month').map(d=>E.daily(d,ledger,entries,config));
  $('energyHomeCost').textContent=$('energyToday').textContent=E.displayCost(r);
  $('energyHomeDetail').textContent=$('energyTodayDetail').textContent=detailText(r,now);
- $('energyBasis').textContent='Russell Hobbs RHCVH4002 · '+E.profile(config.watts)+' '+config.watts.toLocaleString('en-GB')+'W · '+(E.hourly(config)*100).toFixed(2)+'p per plug-on hour ('+config.tariff.toFixed(2)+'p/kWh)';
+ $('energyBasis').textContent='At '+config.watts.toLocaleString('en-GB')+'W and '+config.tariff.toFixed(2)+'p per kWh, each hour on costs '+(E.hourly(config)*100).toFixed(1)+'p.';
  $('energyWeek').textContent=E.periodCost(wk);$('energyMonth').textContent=E.periodCost(mo);
  $('energyRangeWeek').setAttribute('aria-pressed',String(period==='week'));
  $('energyRangeMonth').setAttribute('aria-pressed',String(period==='month'));
  const rows=period==='week'?wk:mo,missing=rows.filter(r=>r.source==='missing'||E.isPartial(r)).length;
- $('energyDaysCount').textContent=missing+' of '+rows.length+' days incomplete';
+ $('energyDaysCount').textContent=missing?missing+' of '+rows.length+' days are not fully recorded, so totals are lower than the real cost.':'';
  const host=$('energyDailyList');host.replaceChildren();
  for(const r of [...rows].reverse()){
   const button=document.createElement('button');button.type='button';button.className='energy-day';button.dataset.source=r.source;
   const header=document.createElement('span');header.className='row';
-  const date=document.createElement('span');date.textContent=r.day===today?'Today · '+labelDay(r.day):labelDay(r.day);
+  const date=document.createElement('span');date.textContent=r.day===today?'Today':labelDay(r.day);
   const value=document.createElement('strong');value.className='energy-value'+(E.displayCost(r)==='—'?' unknown':'');value.textContent=E.displayCost(r);
   header.append(date,value);button.append(header);
   const detail=document.createElement('span');detail.className='energy-runtime';detail.textContent=describe(r);button.append(detail);
   if(E.isPartial(r)){
-   const status=document.createElement('span');status.className='energy-unknown';status.textContent='Full-day cost unknown'+(r.pounds>0?' · figure above is partial':'');button.append(status);
-   const c=E.coverage(r,now),coverage=document.createElement('span');coverage.className='small';coverage.textContent=intervalNote(r,now)+(r.source==='history'?' · recovered history':'');button.append(coverage);
+   const c=E.coverage(r,now),status=document.createElement('span');status.className='energy-unknown';status.textContent=intervalNote(r,now);button.append(status);
    const track=document.createElement('span');track.className='energy-track';track.setAttribute('aria-hidden','true');
    const fill=document.createElement('span');fill.className='energy-fill';fill.style.width=c.percent+'%';track.append(fill);button.append(track);
   }

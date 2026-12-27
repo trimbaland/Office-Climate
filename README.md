@@ -1,9 +1,10 @@
 # Office Climate
 
-**Current version: 1.5.0**, branch `claude/bugfix-v150`. `main` is still the old v0.6 demo. The sections below are a history, oldest first; where they conflict with this one, this one is right.
+**Current version: 1.6.0**, branch `claude/outdoor-design-v160`. `main` is still the old v0.6 demo. The sections below are a history, oldest first; where they conflict with this one, this one is right.
 
 ## How it works now
 - **Readings:** reads TH06 and Office Heater through the Google Home SDK. While open, it checks every minute and forces a new reading every five. When closed, it checks about every 15 minutes if Android allows.
+- **Outside temperature:** for a town chosen in Settings, from Open-Meteo.com (no key; free for non-commercial use, attribution required). Only the town's position is sent. Updated with each office reading, at most every 10 minutes, and hidden after three hours without an update.
 - **Schedule:** the app creates six rules in Google Home. Four run the working day; the two cold-protection rules stay off.
 - **Holiday:** pauses the heating rules, switches the plug off, then pauses the shutoff rules. If the plug is not confirmed off, the shutoff rules stay on.
 - **End holiday:** confirms the plug is off, then turns the saved schedule back on.
@@ -14,7 +15,9 @@
 - The Russell Hobbs RHCVH4002 manual is recorded below as prohibiting external automatic switching. The schedule, and End holiday, switch the plug on automatically.
 - The SDK archive must not be published. This repository was public on 27 December 2026 with the archive attached to its `office-climate-sdk-input` release.
 
-## To check on the phone (v1.5.0)
+## To check on the phone (v1.6.0)
+- [ ] Choosing a town shows a plausible outside temperature in the app and on all three widgets.
+- [ ] The three widget sizes fit without cutting off text.
 - [ ] The reading changes on refresh, and in the background with the app closed.
 - [ ] The widget Refresh button updates the time shown.
 - [ ] Holiday switches the plug off and pauses the rules in Google Home.
@@ -116,3 +119,9 @@ The user confirmed the Russell Hobbs RHCVH4002 is set to medium and assumes full
 - Rules left by an earlier install are recognised again instead of reporting "no rules". A failed check no longer forgets a holiday. Rotating the screen no longer repeats the holiday request or cancels an update midway.
 - Lamp test times use the home's time zone (Europe/London), not the phone's.
 - Limit: Google only shows an app the automations it created. Routines made in the Google Home app must be paused there.
+
+## v1.6.0 — outside temperature and redesign
+- Adds the outside temperature to Home, the History chart and all widgets. History records it from this version on; earlier readings have none.
+- One visual system: amber is the room, blue is outside, pale blue is an action. Home puts inside, outside and target on one scale from -10 to 30°C.
+- History chart has a real time axis, temperature labels and the target. Gaps in readings stay gaps.
+- Plain wording throughout. Setup and testing tools moved to the bottom of Settings. The Google Home connection screen and routine editor match the app.

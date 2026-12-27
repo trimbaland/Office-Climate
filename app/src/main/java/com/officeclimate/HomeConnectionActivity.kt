@@ -36,8 +36,15 @@ class HomeConnectionActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         HomeDiagnostics.stage(phase)
         super.onCreate(savedInstanceState)
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(28,28,28,28) }
-        val scroller = ScrollView(this); scroller.addView(root); setContentView(scroller)
+        val ink = 0xfff2f5fa.toInt(); val muted = 0xffa9b5c7.toInt()
+        fun dp(n: Int) = (n*resources.displayMetrics.density+.5f).toInt()
+        fun style(b: Button, primary: Boolean) = b.apply {
+            isAllCaps = false; textSize = 16f; setTextColor(if (primary) 0xff121722.toInt() else ink)
+            background = android.graphics.drawable.GradientDrawable().apply { setColor(if (primary) 0xffa7dce8.toInt() else 0xff2c384c.toInt()); cornerRadius = dp(14).toFloat() }
+            layoutParams = LinearLayout.LayoutParams(-1,dp(52)).apply { topMargin = dp(10) }
+        }
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20),dp(20),dp(20),dp(28)) }
+        val scroller = ScrollView(this).apply { setBackgroundColor(0xff121722.toInt()) }; scroller.addView(root); setContentView(scroller)
         if (android.os.Build.VERSION.SDK_INT >= 30) {
             window.setDecorFitsSystemWindows(false)
             scroller.setOnApplyWindowInsetsListener { v, insets ->
@@ -47,19 +54,19 @@ class HomeConnectionActivity : ComponentActivity() {
             }
             scroller.requestApplyInsets()
         }
-        root.addView(TextView(this).apply { text = "Google Home connection"; textSize = 24f })
-        root.addView(TextView(this).apply { text = "Read-only device discovery. Your existing routines remain unchanged. Values are SDK snapshots and may be delayed." })
+        root.addView(TextView(this).apply { text = "Google Home connection"; textSize = 26f; setTextColor(ink) })
+        root.addView(TextView(this).apply { text = "Connect once so the app can read your sensor and plug. This screen only reads; it changes nothing in your home."; textSize = 15f; setTextColor(muted); setPadding(0,dp(8),0,0) })
         root.addView(TextView(this).apply {
             text = "Build " + BuildConfig.VERSION_NAME + " (" + BuildConfig.VERSION_CODE + ") · " + BuildConfig.GIT_SHA.take(7) +
                 " · coroutine ABI " + (if (SdkRuntimeProbe.missing() == null) "OK" else "MISSING")
-            textSize = 12f; setPadding(0,8,0,0)
+            textSize = 12f; setTextColor(muted); setPadding(0,dp(8),0,0)
         })
-        status = TextView(this).apply { text = "Starting SDK…"; textSize = 16f; setPadding(0,20,0,12) }; root.addView(status)
-        connect = Button(this).apply { text = "Authorize Google Home"; isEnabled = false }; root.addView(connect)
-        refresh = Button(this).apply { text = "Find devices / refresh snapshot"; isEnabled = false }; root.addView(refresh)
+        status = TextView(this).apply { text = "Starting SDK…"; textSize = 16f; setTextColor(ink); setPadding(0,dp(18),0,dp(8)) }; root.addView(status)
+        connect = Button(this).apply { text = "Connect Google Home"; isEnabled = false }; style(connect,true); root.addView(connect)
+        refresh = Button(this).apply { text = "Find my devices"; isEnabled = false }; style(refresh,false); root.addView(refresh)
         results = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }; root.addView(results)
-        val back = Button(this).apply { text = "Back to dashboard"; setOnClickListener { finish() } }; root.addView(back)
-        val diagnostic = Button(this).apply { text = "Copy diagnostic"; visibility = android.view.View.GONE }; root.addView(diagnostic)
+        val back = Button(this).apply { text = "Back to dashboard"; setOnClickListener { finish() } }; style(back,false); root.addView(back)
+        val diagnostic = Button(this).apply { text = "Copy diagnostic"; visibility = android.view.View.GONE }; style(diagnostic,false); root.addView(diagnostic)
         fun fail(where: String, e: Throwable) {
             val report = HomeDiagnostics.record(this, where, e)
             status.text = "Google Home initialization failed at: " + where + "\n" + e.javaClass.simpleName + ": " + (HomeDiagnostics.sanitise(e.message) ?: "") + "\nTap Copy diagnostic to share the technical report."
@@ -123,7 +130,7 @@ class HomeConnectionActivity : ComponentActivity() {
                     homeClient.hasPermissions().first { it != PermissionsState.PERMISSIONS_STATE_UNINITIALIZED }
                 }
                 if (permission != PermissionsState.GRANTED) {
-                    status.text = "No granted access. Use Authorize Google Home first."
+                    status.text = "No granted access. Press Connect Google Home first."
                     return@launch
                 }
                 HomeDashboardStore.enable(this@HomeConnectionActivity)
@@ -149,7 +156,7 @@ class HomeConnectionActivity : ComponentActivity() {
                         relevant++
                         results.addView(TextView(this@HomeConnectionActivity).apply {
                             text = device.name + "\n" + values.joinToString("\n")
-                            textSize = 17f; setPadding(0,16,0,16)
+                            textSize = 17f; setTextColor(0xfff2f5fa.toInt()); setPadding(0,24,0,24)
                         })
                     }
                 }

@@ -69,4 +69,33 @@ class HomeLaunchTest {
         }
         assertEquals("A diagnostic was recorded during launch", "", HomeDiagnostics.previous(context))
     }
+
+    /** Calls the real weather service, so a changed format shows up here and not on the phone. */
+    @Test fun outsideTemperatureComesFromTheLiveService() {
+        val first = org.json.JSONObject(OutdoorWeather.search("London")).getJSONArray("places").getJSONObject(0)
+        assertTrue(first.toString(), first.getString("name").contains("United Kingdom"))
+        try {
+            assertTrue(OutdoorWeather.setPlace(context, first.getString("name"), first.getDouble("lat"), first.getDouble("lon")))
+            OutdoorWeather.refresh(context)
+            assertNotNull(OutdoorWeather.status(context), OutdoorWeather.current(context))
+            assertTrue(OutdoorWeather.label(context).startsWith("Outside "))
+        } finally { OutdoorWeather.clear(context) }
+    }
+
+    /** The outside reading must fit at each widget's smallest usual size without losing a line. */
+    @Test fun widgetsFitWithOutsideTemperature() {
+        val d = context.resources.displayMetrics.density
+        for ((layout, w, h) in listOf(Triple(R.layout.widget,140,140), Triple(R.layout.widget_wide,280,60), Triple(R.layout.widget_dashboard,280,140))) {
+            val v = android.view.LayoutInflater.from(context).inflate(layout, android.widget.FrameLayout(context), false)
+            fun set(id: Int, text: String) = v.findViewById<android.widget.TextView>(id)?.let { it.text = text; it.visibility = android.view.View.VISIBLE }
+            set(R.id.widget_value,"17.4°C"); set(R.id.widget_outside,"Outside -10°"); set(R.id.widget_target,"Target 19.0°C"); set(R.id.widget_detail,"Checked 11:47")
+            val exact = android.view.View.MeasureSpec.EXACTLY
+            v.measure(android.view.View.MeasureSpec.makeMeasureSpec((w*d).toInt(),exact), android.view.View.MeasureSpec.makeMeasureSpec(0,android.view.View.MeasureSpec.UNSPECIFIED))
+            assertTrue("$layout needs ${v.measuredHeight/d}dp of ${h}dp", v.measuredHeight <= h*d)
+            for (id in listOf(R.id.widget_value,R.id.widget_outside,R.id.widget_target,R.id.widget_detail)) {
+                val t = v.findViewById<android.widget.TextView>(id)
+                assertTrue("$layout cuts off \"${t.text}\"", t.paint.measureText(t.text.toString()) <= t.measuredWidth - t.paddingLeft - t.paddingRight + 1)
+            }
+        }
+    }
 }

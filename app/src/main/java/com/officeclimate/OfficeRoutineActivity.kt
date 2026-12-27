@@ -161,7 +161,7 @@ class OfficeRoutineActivity: ComponentActivity() {
     private val token:String get()=prefs.getString("owner",null)?:UUID.randomUUID().toString().also{prefs.edit().putString("owner",it).commit()}
     override fun onCreate(savedInstanceState:Bundle?) {
         super.onCreate(savedInstanceState)
-        val bg=0xff141927.toInt();val panel=0xff263345.toInt();val ink=0xfff4f7ff.toInt();val muted=0xffbdcbdf.toInt();val accent=0xffa7dce8.toInt()
+        val bg=0xff121722.toInt();val panel=0xff1c2432.toInt();val ink=0xfff2f5fa.toInt();val muted=0xffa9b5c7.toInt();val accent=0xffa7dce8.toInt()
         fun dp(n:Int)=(n*resources.displayMetrics.density+.5f).toInt()
         fun rounded(color:Int,radius:Int=20,stroke:Int=0)=android.graphics.drawable.GradientDrawable().apply{
             setColor(color);cornerRadius=dp(radius).toFloat();if(stroke!=0)setStroke(dp(1),stroke)
@@ -177,7 +177,7 @@ class OfficeRoutineActivity: ComponentActivity() {
             text=value;textSize=size;setTextColor(color);setPadding(0,dp(4),0,dp(4));host.addView(this)
         }
         fun card()=LinearLayout(this).apply{
-            orientation=LinearLayout.VERTICAL;background=rounded(panel,20,0xff41526b.toInt());setPadding(dp(16),dp(14),dp(16),dp(14))
+            orientation=LinearLayout.VERTICAL;background=rounded(panel,20);setPadding(dp(16),dp(14),dp(16),dp(14))
             r.addView(this,LinearLayout.LayoutParams(-1,-2).apply{topMargin=dp(12)})
         }
         var host=r
@@ -187,8 +187,7 @@ class OfficeRoutineActivity: ComponentActivity() {
             host.addView(this,LinearLayout.LayoutParams(-1,-2).apply{topMargin=dp(8)})
         }
         val controls=mutableListOf<View>()
-        text("✦  OFFICE",12f,color=0xffedce91.toInt())
-        text("Your routine",28f,color=ink)
+        text("Heating schedule",26f,color=ink)
         status=text("Checking your schedule…",14f)
         val savedPlan=try{RoutinePlan.parse(prefs.getString("plan",null)?:intent.getStringExtra("plan")?:"{}")}catch(_:Exception){RoutinePlan.default}
         val plan=if(savedPlan.start==510 && !prefs.getBoolean("start0815Reviewed",false)) savedPlan.copy(start=495) else savedPlan

@@ -28,7 +28,7 @@ internal object HomeDashboardStore {
                 val next = JSONArray()
                 for (i in maxOf(0,old.length()-499) until old.length()) next.put(old.get(i))
                 next.put(JSONObject().put("temp",t).put("hum",value.opt("humidity") ?: JSONObject.NULL)
-                    .put("plug",value.optString("plug","unknown")).put("at",at).put("source","google"))
+                    .put("plug",value.optString("plug","unknown")).put("at",at).put("source","google").put("out",OutdoorWeather.current(c) ?: JSONObject.NULL))
                 edit.putString("history",next.toString())
             }
         }
@@ -73,6 +73,8 @@ internal object OfficeReadOnly {
     private val lock = Mutex()
     /** force: ask the devices for new values instead of accepting Google Home's cached ones. */
     suspend fun refresh(c: Context, client: HomeClient, force: Boolean = true): JSONObject = lock.withLock { coroutineScope {
+        // Alongside the office readings, so it adds no waiting time.
+        val weather = async(Dispatchers.IO) { OutdoorWeather.refresh(c) }
         val devices = withTimeout(20000) { client.devices().list() }
         // Deliberate exact names verified by owner; never substitute another household device.
         val sensor = devices.filter { it.name == "TH06" && (it.has(TemperatureSensorDevice)||it.has(HumiditySensorDevice)) }.singleOrNull()
@@ -96,6 +98,7 @@ internal object OfficeReadOnly {
             .put("checkedAtMs",System.currentTimeMillis())
             .put("sensorMatched",sensor!=null).put("plugMatched",plug!=null)
             .put("sensorOffline",temperatureSample?.offline==true).put("plugOffline",plugSample?.offline==true)
+        weather.await()
         if (!result.optBoolean("ok")) { HomeDashboardStore.failure(c,"Office devices unavailable or names ambiguous"); return@coroutineScope result }
         HomeDashboardStore.save(c,result); result
     } }
