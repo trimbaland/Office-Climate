@@ -42,18 +42,26 @@ internal object OfficeTraits {
     }
 }
 
-/** The only direct device command in the app. It can switch the plug off, never on. */
+/** The only place that commands the plug. Only ManualHeat may call switchOn, after its timer is confirmed. */
 internal object OfficePlug {
     suspend fun find(structure:Structure):HomeDevice? =
         structure.devices().list().filter{it.name=="Office Heater"&&it.has(OnOffPluginUnitDevice)}.singleOrNull()
+    suspend fun home(client:HomeClient):Structure {
+        val homes=client.structures().list()
+        return homes.singleOrNull()?:homes.filter{find(it)!=null}.singleOrNull()?:error("Could not find one home containing the Office Heater plug")
+    }
+    suspend fun isOn(plug:HomeDevice):Boolean? =
+        OfficeTraits.sample(plug.type(OnOffPluginUnitDevice),true,{it.standardTraits.onOff}){it.standardTraits.onOff?.onOff}?.value
     /** True only after Google Home reports the plug off. */
-    suspend fun switchOff(plug:HomeDevice):Boolean {
+    suspend fun switchOff(plug:HomeDevice)=switch(plug,false)
+    suspend fun switchOn(plug:HomeDevice)=switch(plug,true)
+    private suspend fun switch(plug:HomeDevice,on:Boolean):Boolean {
         val flow=plug.type(OnOffPluginUnitDevice)
         val trait=OfficeTraits.attempt(10000){flow.first().standardTraits.onOff}?:return false
-        // Always send it: a cached "off" must not stop the command.
-        if(OfficeTraits.attempt(15000){trait.off();true}!=true)return false
+        // Always send it: a cached state must not stop the command.
+        if(OfficeTraits.attempt(15000){if(on)trait.on() else trait.off();true}!=true)return false
         OfficeTraits.attempt(5000){trait.forceRead();true}
-        return OfficeTraits.attempt(15000){flow.first{it.standardTraits.onOff?.onOff==false};true}==true
+        return OfficeTraits.attempt(15000){flow.first{it.standardTraits.onOff?.onOff==on};true}==true
     }
 }
 

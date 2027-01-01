@@ -1,10 +1,11 @@
 # Office Climate
 
-**Current version: 1.6.0**, branch `claude/outdoor-design-v160`. `main` is still the old v0.6 demo. The sections below are a history, oldest first; where they conflict with this one, this one is right.
+**Current version: 1.7.0**, branch `claude/heater-control-v170`. `main` is still the old v0.6 demo. The sections below are a history, oldest first; where they conflict with this one, this one is right.
 
 ## How it works now
 - **Readings:** reads TH06 and Office Heater through the Google Home SDK. While open, it checks every minute and forces a new reading every five. When closed, it checks about every 15 minutes if Android allows.
 - **Outside temperature:** for a town chosen in Settings, from Open-Meteo.com (no key; free for non-commercial use, attribution required). Only the town's position is sent. Updated with each office reading, at most every 10 minutes, and hidden after three hours without an update.
+- **Turn on / Turn off:** on the Home screen. On is for 30 minutes, 1 hour or 2 hours. Google Home holds a confirmed switch-off rule before the plug is switched on; if that cannot be set, the heater is not turned on. The schedule's temperature limit and finish time still apply. Off is immediate, and offers to pause the schedule if it could switch back on that day.
 - **Schedule:** the app creates six rules in Google Home. Four run the working day; the two cold-protection rules stay off.
 - **Holiday:** pauses the heating rules, switches the plug off, then pauses the shutoff rules. If the plug is not confirmed off, the shutoff rules stay on.
 - **End holiday:** confirms the plug is off, then turns the saved schedule back on.
@@ -15,7 +16,9 @@
 - The Russell Hobbs RHCVH4002 manual is recorded below as prohibiting external automatic switching. The schedule, and End holiday, switch the plug on automatically.
 - The SDK archive must not be published. This repository was public on 27 December 2026 with the archive attached to its `office-climate-sdk-input` release.
 
-## To check on the phone (v1.6.0)
+## To check on the phone (v1.7.0)
+- [ ] With a lamp: Turn on for 30 min switches it on, and it goes off at the time shown with the app closed.
+- [ ] Turn off works straight away, and a "Heater timer" rule is not left in Google Home.
 - [ ] Choosing a town shows a plausible outside temperature in the app and on all three widgets.
 - [ ] The three widget sizes fit without cutting off text.
 - [ ] The reading changes on refresh, and in the background with the app closed.
@@ -125,3 +128,7 @@ The user confirmed the Russell Hobbs RHCVH4002 is set to medium and assumes full
 - One visual system: amber is the room, blue is outside, pale blue is an action. Home puts inside, outside and target on one scale from -10 to 30°C.
 - History chart has a real time axis, temperature labels and the target. Gaps in readings stay gaps.
 - Plain wording throughout. Setup and testing tools moved to the bottom of Settings. The Google Home connection screen and routine editor match the app.
+
+## v1.7.0 — turn the heater on and off
+- Adds Turn on (timed) and Turn off now to Home. This replaces the v1.5.0 statement that OFF is the only direct device command: ManualHeat may also send ON, only after its switch-off rule is active.
+- Used timer rules are removed, since Google Home clock rules repeat daily. If a timer did not switch the plug off and no schedule is active, the next reading does, and a warning is sent while it stays on.

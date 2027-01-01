@@ -10,7 +10,7 @@ import android.os.Build
 import org.json.JSONObject
 import kotlin.math.ln
 
-/** Environmental warnings only. Does not switch devices. */
+/** Warnings only. Does not switch devices. */
 object ClimateProtection {
     private fun prefs(c:Context)=c.getSharedPreferences("climate_protection",Context.MODE_PRIVATE)
     fun minimum(c:Context)=prefs(c).getFloat("min",12f).toDouble()
@@ -27,7 +27,7 @@ object ClimateProtection {
         val holidayCheckedAt=routine.getLong("holidayCheckedAt",0L)
         return JSONObject().put("minimum",threshold).put("stale",stale).put("holidayConfirmed",holiday)
             .put("holidayRequested",routine.getBoolean("holidayRequested",false)).put("sensorOffline",raw.optBoolean("sensorOffline"))
-            .put("holidayCheckedAt",holidayCheckedAt).put("sensorMissing",sensorMissing)
+            .put("manual",ManualHeat.active(c)).put("holidayCheckedAt",holidayCheckedAt).put("sensorMissing",sensorMissing)
             .put("cloudMode",routine.getString("cloudMode","unknown")).put("cloudCheckedAt",routine.getLong("cloudCheckedAt",0L))
             .put("verifiedPlan",if(routine.getString("cloudMode","unknown")=="work")try{JSONObject(routine.getString("verifiedPlan","{}")?:"{}") }catch(_:Exception){JSONObject.NULL}else JSONObject.NULL)
             .put("cold",!stale&&t.isFinite()&&t<threshold).put("critical",!stale&&t.isFinite()&&t<5)
@@ -37,10 +37,13 @@ object ClimateProtection {
     fun evaluate(c:Context){
         val s=JSONObject(status(c));val p=prefs(c)
         val now=System.currentTimeMillis()
+        // A schedule may have switched it on again since, and has its own shutoffs.
+        val late=ManualHeat.overdue(c)&&s.optBoolean("plugOn")&&s.optString("cloudMode")!="work"
         val warning=when{
             s.optBoolean("stale")->"Office sensor readings unavailable or old"
             s.optBoolean("critical")->"Office temperature below 5°C"
-            s.optBoolean("holidayConfirmed")&&s.optBoolean("plugOn")->"Plug is on after app rules were last confirmed disabled"
+            late->"Heater plug is still on after its timer ended"
+            s.optBoolean("holidayConfirmed")&&s.optBoolean("plugOn")&&!s.optBoolean("manual")->"Plug is on after app rules were last confirmed disabled"
             s.optBoolean("sensorMissing")->"Office temperature or humidity reading unavailable"
             s.optBoolean("cold")->"Office temperature below "+minimum(c)+"°C"
             s.optBoolean("humid")->"Office humidity at or above 70%"
@@ -50,7 +53,7 @@ object ClimateProtection {
         val previous=p.getString("warning","")
         val first=if(previous==warning)p.getLong("first",now) else now
         p.edit().putString("warning",warning).putLong("first",first).apply()
-        val urgent=s.optBoolean("critical")||s.optBoolean("holidayConfirmed")&&s.optBoolean("plugOn")
+        val urgent=late||s.optBoolean("critical")||s.optBoolean("holidayConfirmed")&&s.optBoolean("plugOn")
         if(!urgent && now-first<30*60*1000L)return
         if(now-p.getLong("notified",0)<60*60*1000L && p.getString("lastSent","")==warning)return
         if(Build.VERSION.SDK_INT>=33 && c.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)return

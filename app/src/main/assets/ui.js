@@ -44,7 +44,7 @@ function render(){
  const problem=test?'':isGoogle?(snapshot.error?'Refresh failed. This is from '+when(snapshot.checkedAtMs)+'.':snapshot.sensorOffline?'The sensor offline in Google Home. This is its last known value.':old?'This reading is getting old. Tap refresh.':''):checked||manual?'':'Waiting for your thermometer. Connect Google Home in Settings.';
  $('reason').textContent=problem.replace('The sensor offline','The sensor is offline');$('reason').classList.toggle('fine',!problem);
  $('humidity').textContent=test?'54%':hum?Number(snapshot.humidity).toFixed(0)+'%':manual&&last.hum!==null?last.hum+'%':'—%';
- $('heater').textContent=test?(d.heat?'On':'Off'):plug?(snapshot.plug==='on'?'On':'Off'):manual&&last.plug!=='unknown'?'Was '+last.plug:'Unknown';
+ $('heater').textContent=test?(d.heat?'On':'Off'):plug?(snapshot.plug==='on'?'On':'Off'):manual&&last.plug!=='unknown'?'Was '+last.plug:'Unknown';paintHeater(plug?snapshot.plug:'unknown',old);
  $('heroTarget').textContent=d.goal.toFixed(1)+'°';$('target').textContent=d.goal.toFixed(1)+'°C';$('simTarget').textContent=d.goal.toFixed(1)+'°C';$('homeSchedule').textContent=dayRange(c.days)+', '+fmt(c.start)+' to '+fmt(c.end)+', '+c.target.toFixed(1)+'°C';
  $('band').textContent='Proposed on at '+(d.goal-.5).toFixed(1)+'°C · off at '+(d.goal+.2).toFixed(1)+'°C';
  $('modeInfo').textContent=test?(s.mode==='boost'?d.remaining+' virtual minutes remaining':s.mode==='auto'?'Test routine '+fmt(c.start)+'–'+fmt(c.end):'Test heating off'):'Edit the app-managed schedule in Routine. Original Google Home routines remain separate.';
@@ -124,6 +124,24 @@ window.onPlaces=x=>{
 $('placeFind').onclick=()=>{const q=$('placeSearch').value.trim();if(q.length<2){$('placeMessage').textContent='Type at least two letters.';return}if(!window.AndroidClimate?.searchPlace){$('placeMessage').textContent='Search is available in the Android app.';return}$('placeResults').replaceChildren();$('placeMessage').textContent='Searching…';window.AndroidClimate.searchPlace(q)};
 $('placeSearch').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();$('placeSearch').blur();$('placeFind').onclick()}};
 $('placeClear').onclick=()=>{window.AndroidClimate?.clearPlace?.();outdoor={};$('placeMessage').textContent='';render()};
+let heatMinutes=60,heaterBusy=false,heaterState={};
+const heatLength=m=>m===30?'30 minutes':m===60?'1 hour':'2 hours';
+function readHeater(){try{heaterState=JSON.parse(window.AndroidClimate?.heaterStatus?.()||'{}')||{}}catch{heaterState={}}}
+function paintHeater(plug,old){
+ $('heaterControls').hidden=test;
+ if(!test&&plug==='on'&&!old&&heaterState.until>Date.now())$('heater').textContent='On until '+clock(heaterState.until);
+ // Off is always offered unless the plug is known to be off: it must never be hard to find.
+ const busy=heaterBusy||heaterState.busy===true;
+ $('heaterStart').hidden=plug==='on'&&!old;$('heaterOff').hidden=plug==='off'&&!old&&!busy;
+ $('heaterOn').disabled=busy;$('heaterOff').disabled=busy;
+ $('heaterOn').textContent='Turn on for '+heatLength(heatMinutes);
+ for(const b of document.querySelectorAll('[data-heat]'))b.setAttribute('aria-pressed',String(Number(b.dataset.heat)===heatMinutes));
+}
+function heaterStart(text){heaterBusy=true;$('heaterMessage').textContent=text;render()}
+for(const b of document.querySelectorAll('[data-heat]'))b.onclick=()=>{heatMinutes=Number(b.dataset.heat);render()};
+$('heaterOn').onclick=()=>{if(!window.AndroidClimate?.heaterOn){$('heaterMessage').textContent='The heater can be switched in the Android app.';return}heaterStart('Setting the switch-off time, then turning on…');window.AndroidClimate.heaterOn(heatMinutes)};
+$('heaterOff').onclick=()=>{if(!window.AndroidClimate?.heaterOff){$('heaterMessage').textContent='The heater can be switched in the Android app.';return}heaterStart('Turning off…');window.AndroidClimate.heaterOff()};
+window.onHeater=x=>{heaterBusy=false;$('heaterMessage').textContent=x?.cancelled?'':x?.message||'';$('heaterMessage').classList.toggle('danger',x?.ok===false);readGoogle();render()};
 function paintGoogle(){let count=checks.filter(k=>googleChecks[k]).length;$('googleProgress').textContent=count+' / 7 manual checks complete. '+(count===7?'Compatibility reported by you.':'Confirm the checks you have performed.');persist();}
 for(const k of checks){$(k).checked=googleChecks[k];$(k).onchange=()=>{googleChecks[k]=$(k).checked;paintGoogle()};}
 for(const b of document.querySelectorAll('[data-launch]'))b.onclick=()=>{if(window.AndroidClimate?.openSetupApp)window.AndroidClimate.openSetupApp(b.dataset.launch);else $('googleProgress').textContent='Open the corresponding app on Android.';};
@@ -147,7 +165,7 @@ function paintHoliday(p){
  $('holidayRules').classList.toggle('primary',onHoliday);
  $('holidayHome').textContent=onHoliday?'End holiday':'Holiday or edit';
 }
-function paintProtection(){try{const p=JSON.parse(window.AndroidClimate?.protectionStatus?.()||'{}');if(Number.isFinite(p.minimum)&&document.activeElement!==$('minimumProtection'))$('minimumProtection').value=p.minimum;const flags=[];if(p.stale)flags.push('Sensor readings old or unavailable');else {if(p.critical)flags.push('Critical cold');else if(p.cold)flags.push('Below minimum');if(p.humid)flags.push('High humidity');if(p.sensorMissing)flags.push('Temperature or humidity unavailable');}if(!test&&p.cloudMode==='work'&&p.verifiedPlan&&Number.isFinite(p.verifiedPlan.target)&&Number.isFinite(p.verifiedPlan.start)&&Number.isFinite(p.verifiedPlan.end)&&Array.isArray(p.verifiedPlan.days)){const marker=JSON.stringify(p.verifiedPlan);if(marker!==lastVerifiedPlan){lastVerifiedPlan=marker;c=E.clean({...c,...p.verifiedPlan,eco:false});$('start').value=fmt(c.start);$('end').value=fmt(c.end);persist();render();}}else lastVerifiedPlan="";const modeLabel=p.cloudMode==='work'?'Schedule is on':p.cloudMode==='holiday'?'On holiday, heating paused':p.cloudMode==='partial'?'Holiday not finished: switch the plug off':p.cloudMode==='disabled'?'Schedule is paused':'Schedule not checked yet';$('cloudModeStatus').textContent=modeLabel;$('homeCloudMode').textContent=modeLabel;paintHoliday(p);if(p.sensorOffline&&!p.stale)flags.push('Sensor offline in Google Home');if(p.holidayConfirmed&&p.plugOn)flags.push('The plug is on during your holiday');$('protectionStatus').textContent=flags.join('. ')||'All fine right now.';$('homeProtection').textContent=flags.join('. ');$('dewPoint').textContent=Number.isFinite(p.dew)?p.dew.toFixed(1)+'°C (surfaces colder than this may get damp)':'—';}catch{}}
+function paintProtection(){try{const p=JSON.parse(window.AndroidClimate?.protectionStatus?.()||'{}');if(Number.isFinite(p.minimum)&&document.activeElement!==$('minimumProtection'))$('minimumProtection').value=p.minimum;const flags=[];if(p.stale)flags.push('Sensor readings old or unavailable');else {if(p.critical)flags.push('Critical cold');else if(p.cold)flags.push('Below minimum');if(p.humid)flags.push('High humidity');if(p.sensorMissing)flags.push('Temperature or humidity unavailable');}if(!test&&p.cloudMode==='work'&&p.verifiedPlan&&Number.isFinite(p.verifiedPlan.target)&&Number.isFinite(p.verifiedPlan.start)&&Number.isFinite(p.verifiedPlan.end)&&Array.isArray(p.verifiedPlan.days)){const marker=JSON.stringify(p.verifiedPlan);if(marker!==lastVerifiedPlan){lastVerifiedPlan=marker;c=E.clean({...c,...p.verifiedPlan,eco:false});$('start').value=fmt(c.start);$('end').value=fmt(c.end);persist();render();}}else lastVerifiedPlan="";const modeLabel=p.cloudMode==='work'?'Schedule is on':p.cloudMode==='holiday'?'On holiday, heating paused':p.cloudMode==='partial'?'Holiday not finished: switch the plug off':p.cloudMode==='disabled'?'Schedule is paused':'Schedule not checked yet';$('cloudModeStatus').textContent=modeLabel;$('homeCloudMode').textContent=modeLabel;paintHoliday(p);if(p.sensorOffline&&!p.stale)flags.push('Sensor offline in Google Home');if(p.holidayConfirmed&&p.plugOn&&!p.manual)flags.push('The plug is on during your holiday');$('protectionStatus').textContent=flags.join('. ')||'All fine right now.';$('homeProtection').textContent=flags.join('. ');$('dewPoint').textContent=Number.isFinite(p.dew)?p.dew.toFixed(1)+'°C (surfaces colder than this may get damp)':'—';}catch{}}
 $('minimumProtection').onchange=()=>{const n=Number($('minimumProtection').value);if(Number.isFinite(n)&&n>=8&&n<=16)window.AndroidClimate?.setProtectionMinimum?.(n);paintProtection()};
 $('protectionNotifications').onclick=()=>window.AndroidClimate?.protectionNotifications?.();
 function paintWatch(){try{const w=JSON.parse(window.AndroidClimate?.watchStatus?.()||'{}');$('watchUpdates').checked=w.enabled===true;$('watchStatus').textContent=w.permitted===false?'Allow phone notifications first.':w.channelBlocked?'These notifications are blocked in Android settings.':'For your watch, also turn on Office Climate in the Galaxy Wearable app, under Notifications.';}catch{}}
@@ -171,15 +189,15 @@ $('backgroundEnabled').onchange=()=>{window.AndroidClimate?.backgroundEnabled?.(
 $('clearGoogleHistory').onclick=()=>{if(confirm('Delete saved Google Home temperature history?')){window.AndroidClimate?.clearGoogleHistory?.();googleHistory=[];lastGoogleRender='';render();}};
 function readGoogle(){
  if(test)return;
- readOutdoor();const historyChanged=mergeNativeHistory();paintBackground();paintProtection();paintWatch();
+ readOutdoor();readHeater();const historyChanged=mergeNativeHistory();paintBackground();paintProtection();paintWatch();
  let raw=null,next=null;try{raw=JSON.parse(window.AndroidClimate?.googleSnapshot()||'{}');next=GoogleSnapshot.parse(raw)}catch{}
  if(next){
-  const marker=JSON.stringify([next,GoogleSnapshot.stale(next),raw.attemptAtMs,outdoor.temperature,outdoor.place]);
+  const marker=JSON.stringify([next,GoogleSnapshot.stale(next),raw.attemptAtMs,outdoor.temperature,outdoor.place,heaterState.until,heaterState.busy]);
   if(historyChanged||marker!==lastGoogleRender||snapshot?.source!=='google'){lastGoogleRender=marker;snapshot=next;googleHistory=GoogleSnapshot.append(googleHistory,next);render();}
  }else {if(historyChanged)render();if(raw?.error&&!snapshot)showReason(raw.error+'. Check Google Home in Settings.');}
 }
 $('refreshGoogle').onclick=()=>{if(window.AndroidClimate?.refreshGoogle){window.AndroidClimate.refreshGoogle();showReason('Requesting a new reading…');}else showReason('Available in the Android app.');};
-readOutdoor();paintGoogle();go('home');render();ready=true;readGoogle();
+readOutdoor();readHeater();paintGoogle();go('home');render();ready=true;readGoogle();
 setInterval(()=>{if(!document.hidden&&!test)readGoogle()},5000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!test)readGoogle()});
 

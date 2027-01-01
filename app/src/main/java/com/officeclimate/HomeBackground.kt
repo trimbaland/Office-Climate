@@ -97,6 +97,7 @@ class HomeRefreshJob : JobService() {
                     val permission=withTimeout(15000){client.hasPermissions().first{it!=PermissionsState.PERMISSIONS_STATE_UNINITIALIZED}}
                     if(permission!=PermissionsState.GRANTED){fail("Google Home access not granted");return@withTimeout}
                     if(!HomeBackground.allowed(c)) return@withTimeout
+                    ManualHeat.finishIfDue(c,client)
                     val snapshot=OfficeReadOnly.refresh(c,client)
                     val ok=snapshot.optBoolean("ok")
                     HomeBackground.completed(c,ok,if(ok)"Background snapshot saved" else "Office devices unavailable")

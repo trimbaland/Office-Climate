@@ -122,6 +122,7 @@ class HomeDashboardSync(context: Context) {
                     if (permission != PermissionsState.GRANTED) { HomeDashboardStore.failure(app,"Google Home access not granted"); delay(60000); continue }
                     HomeDashboardStore.enable(app)
                     // Forced reads cost sensor battery: on opening or pressing refresh, then every five minutes.
+                    ManualHeat.finishIfDue(app,client)
                     OfficeReadOnly.refresh(app,client,force = round++ % 5 == 0)
                 } catch (_: TimeoutCancellationException) { HomeDashboardStore.failure(app,"Google Home refresh timed out") }
                   catch (e: CancellationException) { throw e }

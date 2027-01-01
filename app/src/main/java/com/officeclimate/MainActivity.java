@@ -61,6 +61,9 @@ public class MainActivity extends Activity {
   @JavascriptInterface public void setProtectionMinimum(double value){ClimateProtection.INSTANCE.setMinimum(MainActivity.this,value);}
   @JavascriptInterface public void protectionNotifications(){runOnUiThread(()->{if(android.os.Build.VERSION.SDK_INT>=33)requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},9017);else Toast.makeText(MainActivity.this,"Check notification settings if alerts are disabled.",Toast.LENGTH_LONG).show();});}
   @JavascriptInterface public void holidayRules(){runOnUiThread(()->new AlertDialog.Builder(MainActivity.this).setTitle("Start holiday?").setMessage("This pauses the Office Climate rules in Google Home and switches the Office Heater plug off. Routines you made in the Google Home app are not visible to this app and must be paused there. Monitoring continues.").setNegativeButton("Cancel",null).setPositiveButton("Start holiday",(d,w)->startActivity(new android.content.Intent(MainActivity.this,OfficeRoutineActivity.class).putExtra("holiday",true))).show());}
+  @JavascriptInterface public String heaterStatus(){return ManualHeat.INSTANCE.status(MainActivity.this);}
+  @JavascriptInterface public void heaterOff(){runOnUiThread(()->heater(0));}
+  @JavascriptInterface public void heaterOn(int minutes){if(minutes!=30&&minutes!=60&&minutes!=120)return;String length=minutes==30?"30 minutes":minutes==60?"1 hour":"2 hours";runOnUiThread(()->{if(isFinishing()||isDestroyed())return;new AlertDialog.Builder(MainActivity.this).setTitle("Turn the heater on for "+length+"?").setMessage("Only do this if you are in the office, or someone there can check the heater. Make sure it is upright with nothing on or near it.\n\nGoogle Home will switch it off afterwards, even if your phone is off.").setNegativeButton("Cancel",(d,w)->callPage("onHeater","{\"cancelled\":true}")).setOnCancelListener(d->callPage("onHeater","{\"cancelled\":true}")).setPositiveButton("Turn on",(d,w)->heater(minutes)).show();});}
   @JavascriptInterface public void endHoliday(){runOnUiThread(()->new AlertDialog.Builder(MainActivity.this).setTitle("End holiday?").setMessage(OfficeRoutineActivityKt.RESUME_TEXT).setNegativeButton("Stay on holiday",null).setPositiveButton("Conditions met — resume",(d,w)->startActivity(new android.content.Intent(MainActivity.this,OfficeRoutineActivity.class).putExtra("resume",true))).show());}
   @JavascriptInterface public String outdoorStatus(){return OutdoorWeather.INSTANCE.status(MainActivity.this);}
   @JavascriptInterface public void searchPlace(String text){if(text==null||text.trim().length()<2)return;new Thread(()->callPage("onPlaces",OutdoorWeather.INSTANCE.search(text))).start();}
@@ -73,6 +76,11 @@ public class MainActivity extends Activity {
   @JavascriptInterface public void connect(){runOnUiThread(()->connectionDialog());}
  }
  private void callPage(String function,String json){runOnUiThread(()->{if(!isFinishing()&&!isDestroyed()&&web!=null)web.evaluateJavascript("window."+function+"("+json+")",null);});}
+ private void heater(int minutes){ManualHeat.INSTANCE.request(this,minutes,json->{heaterDone(json);return kotlin.Unit.INSTANCE;});}
+ private void heaterDone(String json){
+  callPage("onHeater",json);
+  try{if(new JSONObject(json).optBoolean("restart")&&!isFinishing()&&!isDestroyed())new AlertDialog.Builder(this).setTitle("Heater is off").setMessage("Your schedule can switch it back on today. Pause the schedule too? It stays paused until you end the holiday on the Schedule screen.").setNegativeButton("Leave schedule on",null).setPositiveButton("Pause schedule",(d,w)->startActivity(new android.content.Intent(this,OfficeRoutineActivity.class).putExtra("holiday",true))).show();}catch(org.json.JSONException ignored){}
+ }
  private void openNativeHome(){
   String previous=HomeDiagnostics.previous(this);
   if(!previous.isEmpty()){

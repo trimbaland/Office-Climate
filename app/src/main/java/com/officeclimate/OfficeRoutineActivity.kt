@@ -25,7 +25,7 @@ import org.json.JSONObject
 
 /** All graphs created inactive. Explicit work-schedule activation only after
  * cloud validation. Cold heating drafts remain inactive; monitoring continues.
- * Never send an immediate ON command. Holiday sends OFF, then pauses the rules.
+ * Never sends an immediate ON command: see ManualHeat. Holiday sends OFF, then pauses the rules.
  * External safety controls are required.
  */
 internal data class RoutinePlan(val target: Double,val start: Int,val end: Int,val days: List<Int>,val minimum: Double=12.0) {
@@ -49,7 +49,7 @@ internal data class RoutinePlan(val target: Double,val start: Int,val end: Int,v
 }
 private const val PREFIX="Office Climate test"
 // Google Home runs clock rules in the home's time zone, not the phone's.
-private val HOME_ZONE=java.time.ZoneId.of("Europe/London")
+internal val HOME_ZONE=java.time.ZoneId.of("Europe/London")
 internal const val RESUME_TEXT="The app will make sure the plug is off, then switch its saved schedule back on in Google Home. The heater can then start by itself during working hours. Routines you made in the Google Home app must stay paused. Only use equipment approved for scheduled external switching."
 private const val LAMP_TEST="Office Climate test · Supervised lamp shutoff"
 private fun lampMarker(owner:String)="Office Climate temporary OFF-only lamp test | $owner | "
@@ -313,10 +313,7 @@ class OfficeRoutineActivity: ComponentActivity() {
     private fun storedPlan(rules:Collection<Automation>):RoutinePlan? = rules.takeIf{it.size==RULES.size&&it.map{a->a.name}.toSet().size==RULES.size}?.mapNotNull{a->
         try{RoutinePlan.parse(a.description.orEmpty().substringAfter(" | ").substringAfter(" | ").substringAfter(" | ").substringBeforeLast(" | work-v120"))}catch(_:Exception){null}
     }?.takeIf{it.size==RULES.size&&it.distinct().size==1}?.firstOrNull()
-    private suspend fun findStructure(client:HomeClient):Structure {
-        val homes=client.structures().list()
-        return homes.singleOrNull()?:homes.filter{OfficePlug.find(it)!=null}.singleOrNull()?:error("Could not find one home containing the Office Heater plug")
-    }
+    private suspend fun findStructure(client:HomeClient)=OfficePlug.home(client)
     /** request: check, save, work, resume, disable or delete. Resume is "work" with the stored plan. */
     private fun operation(request:String,edited:RoutinePlan?=null){
         val resume=request=="resume"
@@ -428,6 +425,7 @@ class OfficeRoutineActivity: ComponentActivity() {
                                 status.text="Holiday incomplete. $plugText Heating starts are paused; the automatic switch-off rules were left on for safety. Press Holiday again to finish."
                                 return@withTimeout
                             }
+                            ManualHeat.cleared(applicationContext)
                             OfficeRules.pause(structure,existing.filter{it.name !in ON_RULES}.map{it.id}.toSet()){changed++}
                             removeLampRules(structure,owner)
                         }
