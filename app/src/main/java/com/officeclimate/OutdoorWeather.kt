@@ -20,7 +20,7 @@ object OutdoorWeather {
         try{
             c.connectTimeout=6000;c.readTimeout=6000;c.instanceFollowRedirects=false
             c.setRequestProperty("Accept","application/json")
-            if(c.responseCode!=200)throw java.io.IOException("Weather service returned "+c.responseCode)
+            if(c.responseCode!=200)throw java.io.IOException("HTTP "+c.responseCode)
             val out=java.io.ByteArrayOutputStream();val b=ByteArray(4096)
             c.inputStream.use{while(true){val n=it.read(b);if(n<0)break;out.write(b,0,n);if(out.size()>262144)throw java.io.IOException("Response too large")}}
             return JSONObject(String(out.toByteArray(),Charsets.UTF_8))
@@ -38,7 +38,11 @@ object OutdoorWeather {
             places.put(JSONObject().put("name",name).put("lat",lat).put("lon",lon))
         }
         JSONObject().put("places",places).toString()
-    }catch(_:Exception){JSONObject().put("error","Could not search. Check your connection and try again.").toString()}
+    }catch(e:Exception){
+        val answered=e.message.orEmpty().startsWith("HTTP ")
+        JSONObject().put("error",if(answered)"The weather service is busy or unavailable. Try again later." else "Could not search. Check your connection and try again.")
+            .put("detail",e.javaClass.simpleName+": "+e.message.orEmpty().take(120)).toString()
+    }
     private fun valid(lat:Double,lon:Double)=lat.isFinite()&&lon.isFinite()&&lat in -90.0..90.0&&lon in -180.0..180.0
     @Synchronized fun setPlace(c:Context,name:String,lat:Double,lon:Double):Boolean {
         if(!valid(lat,lon)||name.isBlank())return false

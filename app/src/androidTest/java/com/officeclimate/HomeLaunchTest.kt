@@ -72,7 +72,9 @@ class HomeLaunchTest {
 
     /** Calls the real weather service, so a changed format shows up here and not on the phone. */
     @Test fun outsideTemperatureComesFromTheLiveService() {
-        val first = org.json.JSONObject(OutdoorWeather.search("London")).getJSONArray("places").getJSONObject(0)
+        val reply = org.json.JSONObject(OutdoorWeather.search("London"))
+        assertTrue("Weather search failed: " + reply.optString("detail"), reply.has("places"))
+        val first = reply.getJSONArray("places").getJSONObject(0)
         assertTrue(first.toString(), first.getString("name").contains("United Kingdom"))
         try {
             assertTrue(OutdoorWeather.setPlace(context, first.getString("name"), first.getDouble("lat"), first.getDouble("lon")))
